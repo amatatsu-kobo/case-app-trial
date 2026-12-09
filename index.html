@@ -52,7 +52,7 @@
   }
   .viewbar button:active { background: #e7eef5; }
   /* 新規案件ボタン（モード/ビューによらず常にヘッダーに表示） */
-  .addbar { margin-top: 10px; display: flex; }
+  .addbar { margin-top: 10px; display: flex; gap: 8px; }
   .addbar .btn { flex: 1; min-height: 46px; font-size: 15px; box-shadow: 0 1px 3px rgba(0,0,0,.2); }
   /* 担当別サマリ帯（次郎モード／全体ビュー） */
   .owner-band { display: none; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
@@ -196,6 +196,14 @@
   }
   .sheet .btns { display: flex; gap: 8px; margin-top: 14px; }
   .sheet .btns .btn { flex: 1; }
+  /* 定型文シート */
+  .tmpl-item { border: 1px solid #d7dee5; border-radius: 10px; padding: 12px; margin-bottom: 12px; }
+  .tmpl-item h3 { font-size: 14px; margin-bottom: 8px; color: #2f4b63; }
+  .tmpl-text {
+    white-space: pre-wrap; font-size: 13px; line-height: 1.6; background: #f6f8fa;
+    border-radius: 8px; padding: 10px; color: #33475c; word-break: break-word;
+  }
+  .tmpl-item .btn { margin-top: 8px; width: 100%; }
 </style>
 </head>
 <body>
@@ -217,13 +225,14 @@
       <option value="5">5日</option>
       <option value="7">7日</option>
     </select>
-    <span>以上動きのない「対応中」の案件を表示します</span>
+    <span>以上動きのない案件（成約・失注を除く）を表示します</span>
   </div>
   <div class="viewbar" id="viewbar">
     <button id="btnViewToggle">全体を見る</button>
   </div>
   <div class="addbar">
     <button class="btn btn-primary" id="btnAdd">＋ 新規案件</button>
+    <button class="btn btn-ghost" id="btnTemplates">定型文</button>
   </div>
 </header>
 
@@ -381,13 +390,24 @@
   </div>
 </div>
 
+<!-- 定型文 -->
+<div class="overlay" id="tmplOverlay">
+  <div class="sheet">
+    <h2>定型文</h2>
+    <div id="tmplList"></div>
+    <div class="btns">
+      <button class="btn btn-ghost" id="tmplClose">閉じる</button>
+    </div>
+  </div>
+</div>
+
 <script>
 (function () {
   "use strict";
 
-  var STATUSES = ["不出","対応中","契約","失注"];
+  var STATUSES = ["連絡つかず","新規送客","電話挨拶","見積案内・図面待ち","メーカー見積依頼","自社見積作成","見積提示","追客","成約","失注"];
   var LOST_REASONS = ["キャンセル","クーリングオフ","施工不可","審査通らなかった","他社で決定","連絡つかず","予算・価格が合わず","検討中止・先送り","その他"];
-  var WAITS = ["連絡予定","返事待ち","再コール予定","図面待ち","設計待ち","見積作成中","訪問調整中","訪問予定","結果連絡待ち","完了"];
+  var WAITS = ["連絡予定","返事待ち","再コール予定","訪問調整中","訪問予定","結果連絡待ち","完了"];
   var CONFS = ["A","B","C","D","（なし）"];
   var NEXT_ACTIONS = ["電話する","折り返しを待つ","見積を送る","資料を送る","訪問する","結果を確認する","その他"];
   var OWNERS = ["木上","斉藤","サンキス本体"];
@@ -401,8 +421,8 @@
     "神奈川県": ["横浜市鶴見区","横浜市神奈川区","横浜市西区","横浜市中区","横浜市南区","横浜市港南区","横浜市保土ケ谷区","横浜市旭区","横浜市磯子区","横浜市金沢区","横浜市港北区","横浜市緑区","横浜市青葉区","横浜市都筑区","横浜市戸塚区","横浜市栄区","横浜市泉区","横浜市瀬谷区","川崎市川崎区","川崎市幸区","川崎市中原区","川崎市高津区","川崎市多摩区","川崎市宮前区","川崎市麻生区","相模原市緑区","相模原市中央区","相模原市南区","横須賀市","平塚市","鎌倉市","藤沢市","小田原市","茅ヶ崎市","逗子市","三浦市","秦野市","厚木市","大和市","伊勢原市","海老名市","座間市","南足柄市","綾瀬市","葉山町","寒川町","大磯町","二宮町","中井町","大井町","松田町","山北町","開成町","箱根町","真鶴町","湯河原町","愛川町","清川村"]
   };
   var KIGAMI_PREFS = ["東京都","千葉県","埼玉県"];
-  var LS_KEY = "saito-battery-trial-v4";
-  var OLD_LS_KEY = "saito-battery-trial-v3";
+  var LS_KEY = "saito-battery-trial-v5";
+  var OLD_LS_KEY = "saito-battery-trial-v4";
   var EVENT_KINDS = ["訪問","現調","納品","足場設置","工事","足場撤去","その他"];
 
   /* 担当の自動振り分け：蓄電池単体は斉藤／東京・千葉・埼玉は木上／それ以外はサンキス本体 */
@@ -458,7 +478,7 @@
     return Number(m[2]) + "/" + Number(m[3]) + "(" + WEEKDAYS[wd] + ") " + m[4] + ":" + m[5];
   }
   function isClosed(c) {
-    return c.wait === "完了" || c.status === "契約" || c.status === "失注";
+    return c.wait === "完了" || c.status === "成約" || c.status === "失注";
   }
   /* 予定の日時を過ぎているのに案件が未完了なら true（従来の訪問アポ経過表示と同じ扱い） */
   function isEventPast(c, ev) {
@@ -507,6 +527,21 @@
     if (STATUS_MAP[c.status]) c.status = STATUS_MAP[c.status];
     /* 何待ちかの選択肢変更に伴う移行：旧「資料待ち」を「図面待ち」へ変換する */
     if (c.wait === "資料待ち") c.wait = "図面待ち";
+    /* 次郎フロー化に伴う移行：旧ステータスを線形フローへ寄せる。
+       「対応中」は移行前の何待ちか（図面待ち／設計待ち／見積作成中）を見て振り分ける */
+    if (c.status === "不出") {
+      c.status = "連絡つかず";
+    } else if (c.status === "対応中") {
+      if (c.wait === "図面待ち") c.status = "見積案内・図面待ち";
+      else if (c.wait === "設計待ち") c.status = "メーカー見積依頼";
+      else if (c.wait === "見積作成中") c.status = "自社見積作成";
+      else c.status = "追客";
+    } else if (c.status === "契約") {
+      c.status = "成約";
+    }
+    /* 何待ちかの整理：ステータスと重なる3種（図面待ち／設計待ち／見積作成中）を廃止する */
+    if (c.wait === "図面待ち" || c.wait === "設計待ち") c.wait = "返事待ち";
+    else if (c.wait === "見積作成中") c.wait = "連絡予定";
     /* 最終更新日時：未設定・形式不正なら履歴の最新日付から初期値を決める */
     if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(c.updatedAt || "")) c.updatedAt = deriveUpdatedAt(c);
     /* キャンセル申請フラグの初期値補完 */
@@ -664,20 +699,28 @@
   function isOverdue(c) {
     return c.nextDue && c.wait !== "完了" && c.nextDue < todayStr();
   }
+  /* 「今日やること」対象：次アクションの期日が今日以前（期日超過を含む）の未終了案件 */
+  function isDueToday(c) {
+    return !!c.nextDue && !isClosed(c) && c.nextDue <= todayStr();
+  }
+  /* 「今日やること」＝期日が来た案件＋放置案件 */
+  function isTodayTask(c) {
+    return isDueToday(c) || isStale(c);
+  }
 
   /* ---- 放置アラート ---- */
   var STALE_KEY = LS_KEY + "-stale-days";
   var STALE_OPTIONS = [2, 3, 5, 7];
-  var staleDays = 3;
+  var staleDays = 5;
   try {
     var savedStale = Number(localStorage.getItem(STALE_KEY));
     if (STALE_OPTIONS.indexOf(savedStale) >= 0) staleDays = savedStale;
-  } catch (e) { /* 保存不可環境では初期値3日 */ }
+  } catch (e) { /* 保存不可環境では初期値5日 */ }
   /* 意味のある操作のたびに最終更新日時を現在へ進める */
   function touch(c) { c.updatedAt = nowISO(); }
   /* 放置していれば経過日数、そうでなければ -1 を返す */
   function staleDaysOf(c) {
-    if (c.status !== "対応中") return -1;
+    if (isClosed(c)) return -1;
     if (!c.updatedAt) return -1;
     var t = new Date(c.updatedAt).getTime();
     if (isNaN(t)) return -1;
@@ -709,7 +752,7 @@
   }
 
   /* ---- サマリチップによる絞り込み ---- */
-  var chipFilter = null; // null | {type:"status"|"wait"|"owner"|"overdue"|"stale", value:""}
+  var chipFilter = null; // null | {type:"status"|"wait"|"owner"|"overdue"|"stale"|"today", value:""}
   function chipKey() {
     return chipFilter ? chipFilter.type + ":" + (chipFilter.value || "") : "";
   }
@@ -720,6 +763,7 @@
     if (chipFilter.type === "owner") return ownerOf(c) === chipFilter.value;
     if (chipFilter.type === "overdue") return isOverdue(c);
     if (chipFilter.type === "stale") return isStale(c);
+    if (chipFilter.type === "today") return isTodayTask(c);
     return true;
   }
   function pillBtn(type, value, label, count, extraCls) {
@@ -744,21 +788,25 @@
     if (mode !== "次郎" && view === "self") {
       /* 自分ビュー：自分の件数だけのシンプルなサマリ */
       var mine = cases.filter(function (c) { return ownerOf(c) === mode; });
-      var unS = mine.filter(function (c) { return c.status === "不出"; }).length;
+      var unS = mine.filter(function (c) { return c.status === "連絡つかず"; }).length;
       var odS = mine.filter(isOverdue).length;
       var stS = mine.filter(isStale).length;
+      var tdS = mine.filter(isTodayTask).length;
       var hs = pillBtn("all", "", esc(mode) + "の案件", mine.length)
-        + pillBtn("status", "不出", "不出", unS);
+        + pillBtn("today", "", "今日やること", tdS)
+        + pillBtn("status", "連絡つかず", "連絡つかず", unS);
       if (odS > 0 || odSelected) hs += pillBtn("overdue", "", "期日超過", odS, "alert");
       if (stS > 0 || stSelected) hs += pillBtn("stale", "", "放置", stS, "alert");
       summaryEl.innerHTML = hs;
       return;
     }
-    var un = cases.filter(function (c) { return c.status === "不出"; }).length;
+    var un = cases.filter(function (c) { return c.status === "連絡つかず"; }).length;
     var od = cases.filter(isOverdue).length;
     var st = cases.filter(isStale).length;
+    var td = cases.filter(isTodayTask).length;
     var html = pillBtn("all", "", "全", cases.length)
-      + pillBtn("status", "不出", "不出", un)
+      + pillBtn("today", "", "今日やること", td)
+      + pillBtn("status", "連絡つかず", "連絡つかず", un)
       + pillBtn("wait", "返事待ち", "返事待ち", cases.filter(function (c) { return c.wait === "返事待ち"; }).length)
       + pillBtn("owner", "木上", "木上", cases.filter(function (c) { return ownerOf(c) === "木上"; }).length)
       + pillBtn("owner", "斉藤", "斉藤", cases.filter(function (c) { return ownerOf(c) === "斉藤"; }).length)
@@ -772,11 +820,11 @@
     if (mode !== "次郎" && view !== "all") { ownerBand.innerHTML = ""; return; }
     ownerBand.innerHTML = OWNERS.map(function (o) {
       var mine = cases.filter(function (c) { return ownerOf(c) === o; });
-      var un = mine.filter(function (c) { return c.status === "不出"; }).length;
+      var un = mine.filter(function (c) { return c.status === "連絡つかず"; }).length;
       var od = mine.filter(isOverdue).length;
       var sel = chipFilter && chipFilter.type === "owner" && chipFilter.value === o;
       return '<div class="owner-block' + (sel ? " selected" : "") + '" data-chip="owner" data-val="' + esc(o) + '"><div class="ob-name">' + esc(o) + '</div>'
-        + '<div class="ob-nums">全 <strong>' + mine.length + '</strong> 件 ／ 不出 ' + un + ' 件'
+        + '<div class="ob-nums">全 <strong>' + mine.length + '</strong> 件 ／ 連絡つかず ' + un + ' 件'
         + (od > 0 ? ' ／ <span class="ob-od">期日超過 ' + od + ' 件</span>' : '')
         + '</div></div>';
     }).join("");
@@ -785,7 +833,7 @@
   function stallRank(c) {
     if (isStale(c)) return 0;
     if (isOverdue(c)) return 1;
-    if (c.status === "不出") return 2;
+    if (c.status === "連絡つかず") return 2;
     return 3;
   }
 
@@ -920,7 +968,7 @@
     var changed = false;
     if (pickerTarget.kind === "status") {
       if (c.status !== opt) { c.status = opt; log(c, "ステータスを「" + opt + "」に変更"); changed = true; }
-      if (opt === "契約" || opt === "失注") {
+      if (opt === "成約" || opt === "失注") {
         if (c.wait !== "完了") changed = true;
         c.wait = "完了";
       }
@@ -1064,15 +1112,15 @@
     if (act === "called") {
       log(c, "連絡した");
       c.wait = "返事待ち";
-      if (c.status === "不出") {
-        c.status = "対応中";
-        log(c, "対応中に変更（連絡がつながったため）");
+      if (c.status === "連絡つかず" || c.status === "新規送客") {
+        c.status = "電話挨拶";
+        log(c, "電話挨拶に変更（連絡がつながったため）");
       }
       touch(c);
       save(); render();
     } else if (act === "absent") {
       log(c, "不在だった");
-      /* 不在だったではステータスは変えない（不出のまま） */
+      /* 不在だったではステータスは変えない */
       c.wait = "再コール予定";
       touch(c);
       save(); render();
@@ -1203,7 +1251,7 @@
     if (!name) { alert("氏名を入力してください"); return; }
     var c = {
       id: uid(), pref: pref, region: region, name: name, source: source, type: type, owner: owner,
-      status: "不出", wait: "連絡予定", conf: "", lostReason: "", cancelApplied: false, cancelAppliedDate: "",
+      status: "新規送客", wait: "連絡予定", conf: "", lostReason: "", cancelApplied: false, cancelAppliedDate: "",
       updatedAt: nowISO(),
       nextAction: "電話する", nextDue: todayStr(), events: [], memo: "",
       history: [{ dt: nowLabel(), text: "案件が入りました（" + source + "／" + type + "／担当：" + owner + "）" }]
@@ -1216,6 +1264,76 @@
     document.getElementById("addName").value = "";
     addOverlay.classList.remove("open");
   });
+
+  /* ---- 定型文 ---- */
+  var TEMPLATES = [
+    {
+      title: "電話挨拶後の案内メール（資料送付と図面のお願い）",
+      body: "〇〇様\n\n先ほどはお電話にてご対応いただき、ありがとうございました。\n太陽光発電・蓄電池の資料を送付いたしますので、ご確認いただけますと幸いです。\n\nあわせて、正確なお見積もりを作成するため、お住まいの図面（平面図・立面図など）をお持ちでしたら、ご送付をお願いできますでしょうか。\n図面をもとに、パネルの配置案とお見積もりを作成いたします。\n\nご不明な点がございましたら、お気軽にお問い合わせください。\nよろしくお願いいたします。"
+    },
+    {
+      title: "図面送付のお願い（メール）",
+      body: "〇〇様\n\nいつもお世話になっております。\nお見積もりの作成を進めるにあたり、お住まいの図面をご送付いただけますでしょうか。\n\n・平面図（各階）\n・立面図\n・屋根の形状が分かる資料\n\nお手元にある範囲で構いません。写真やスキャンデータでも大丈夫です。\n図面が届き次第、配置案とお見積もりを作成いたします。\n\nお手数をおかけしますが、よろしくお願いいたします。"
+    },
+    {
+      title: "見積提示のメール（見積書添付の案内）",
+      body: "〇〇様\n\nいつもお世話になっております。\nお待たせいたしました。太陽光発電・蓄電池のお見積もりを作成いたしましたので、添付にて送付いたします。\n\n見積書には、設置にかかる費用のほか、補助金の見込み額と、それを差し引いた後の実質負担額も記載しております。\n内容についてご不明な点がございましたら、ご説明いたしますのでお気軽にお知らせください。\n\nご検討のほど、よろしくお願いいたします。"
+    },
+    {
+      title: "追客の電話メモ用トーク（連絡がつかない相手への再アプローチ）",
+      body: "【再アプローチ用トーク】\n・「お忙しいところ恐れ入ります」と一言添えてから本題に入る\n・「先日お送りした資料とお見積もりの件で、その後ご不明な点はございませんでしたか」と確認する\n・補助金の最新情報や電気代の話題など、検討の後押しになる情報があれば伝える\n・つながらない場合は時間帯を変えてかけ直し、その旨をメモに残す\n・検討をやめる場合は無理に引き止めず、その旨を確認して終える"
+    }
+  ];
+  var tmplOverlay = document.getElementById("tmplOverlay");
+  var tmplList = document.getElementById("tmplList");
+  function fallbackCopy(text) {
+    var ta = document.createElement("textarea");
+    ta.value = text;
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand("copy"); } catch (e) { /* コピー不可環境では何もしない */ }
+    document.body.removeChild(ta);
+  }
+  function copyTemplate(text, btn) {
+    function done() {
+      var old = btn.textContent;
+      btn.textContent = "コピーしました";
+      setTimeout(function () { btn.textContent = old; }, 1500);
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done, function () { fallbackCopy(text); done(); });
+    } else {
+      fallbackCopy(text);
+      done();
+    }
+  }
+  function openTemplates() {
+    tmplList.innerHTML = "";
+    TEMPLATES.forEach(function (t) {
+      var item = document.createElement("div");
+      item.className = "tmpl-item";
+      var h = document.createElement("h3");
+      h.textContent = t.title;
+      var pre = document.createElement("div");
+      pre.className = "tmpl-text";
+      pre.textContent = t.body;
+      var b = document.createElement("button");
+      b.className = "btn btn-ghost";
+      b.textContent = "コピー";
+      b.addEventListener("click", function () { copyTemplate(t.body, b); });
+      item.appendChild(h);
+      item.appendChild(pre);
+      item.appendChild(b);
+      tmplList.appendChild(item);
+    });
+    tmplOverlay.classList.add("open");
+  }
+  function closeTemplates() { tmplOverlay.classList.remove("open"); }
+  document.getElementById("btnTemplates").addEventListener("click", openTemplates);
+  document.getElementById("tmplClose").addEventListener("click", closeTemplates);
+  tmplOverlay.addEventListener("click", function (e) { if (e.target === tmplOverlay) closeTemplates(); });
 
   /* ---- リセット ---- */
   document.getElementById("btnReset").addEventListener("click", function () {
