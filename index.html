@@ -1,0 +1,1233 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>案件 進捗管理（独自アプリ試作）</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, "Hiragino Kaku Gothic ProN", "Hiragino Sans",
+      "Noto Sans JP", "Yu Gothic UI", "Yu Gothic", Meiryo, sans-serif;
+    background: #eef1f4; color: #22303c; font-size: 15px; line-height: 1.5;
+  }
+  header {
+    background: #2f4b63; color: #fff; padding: 14px 16px 12px;
+    position: sticky; top: 0; z-index: 20; box-shadow: 0 2px 6px rgba(0,0,0,.18);
+  }
+  header h1 { font-size: 19px; font-weight: 700; letter-spacing: .02em; }
+  .summary { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+  .summary .pill {
+    background: rgba(255,255,255,.14); border: 1px solid rgba(255,255,255,.35);
+    border-radius: 999px; padding: 3px 12px; font-size: 13px; color: #fff;
+    font-family: inherit; cursor: pointer; min-height: 30px;
+    box-shadow: 0 1px 3px rgba(0,0,0,.25);
+  }
+  .summary .pill:active { transform: translateY(1px); box-shadow: none; }
+  .summary .pill strong { font-size: 15px; }
+  .summary .pill.alert { background: #b3372c; border-color: #d98a80; }
+  .summary .pill.selected {
+    background: #fff; color: #2f4b63; border-color: #fff; font-weight: 700;
+    box-shadow: 0 0 0 2px rgba(255,255,255,.45), 0 1px 3px rgba(0,0,0,.25);
+  }
+  .summary .pill.alert.selected { background: #fff; color: #b3372c; border-color: #fff; }
+  .modebar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
+  .modebar .mlabel { font-size: 12px; opacity: .85; }
+  .modebar button {
+    border: 1px solid rgba(255,255,255,.55); background: transparent; color: #fff;
+    border-radius: 999px; padding: 7px 16px; font-size: 14px; font-weight: 700;
+    cursor: pointer; min-height: 38px;
+  }
+  .modebar button.active { background: #fff; color: #2f4b63; }
+  .mode-note { margin-top: 6px; font-size: 12px; opacity: .85; }
+  /* 自分ビュー：連絡ボタンをさらに大きく */
+  body.view-self .actions .btn { min-height: 62px; font-size: 18px; border-radius: 12px; }
+  /* ビュー切替バー（自分⇔全体） */
+  .viewbar { margin-top: 10px; display: flex; }
+  body.mode-jiro .viewbar { display: none; }
+  .viewbar button {
+    flex: 1; border: none; background: #fff; color: #2f4b63; border-radius: 10px;
+    padding: 11px 16px; font-size: 15px; font-weight: 700; cursor: pointer; min-height: 46px;
+    box-shadow: 0 1px 3px rgba(0,0,0,.2);
+  }
+  .viewbar button:active { background: #e7eef5; }
+  /* 新規案件ボタン（モード/ビューによらず常にヘッダーに表示） */
+  .addbar { margin-top: 10px; display: flex; }
+  .addbar .btn { flex: 1; min-height: 46px; font-size: 15px; box-shadow: 0 1px 3px rgba(0,0,0,.2); }
+  /* 担当別サマリ帯（次郎モード／全体ビュー） */
+  .owner-band { display: none; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+  body.mode-jiro .owner-band, body.view-all .owner-band { display: flex; }
+  .owner-block {
+    flex: 1 1 200px; background: #fff; border: 1px solid #d7dee5; border-radius: 12px;
+    padding: 12px 14px; box-shadow: 0 1px 3px rgba(30,50,70,.06); cursor: pointer;
+  }
+  .owner-block.selected {
+    border-color: #2f4b63; box-shadow: 0 0 0 2px rgba(47,75,99,.35);
+  }
+  .owner-block .ob-name { font-weight: 700; font-size: 16px; }
+  .owner-block .ob-nums { margin-top: 4px; font-size: 14px; color: #44586a; }
+  .owner-block .ob-nums strong { font-size: 18px; color: #22303c; }
+  .owner-block .ob-od { color: #b3372c; font-weight: 700; }
+  /* モード／ビュー別のツールバー表示制御：自分ビューではステータス絞り込みだけ残す */
+  body.view-self #fldSource, body.view-self #fldWait, body.view-self #fldOwner { display: none; }
+  .toolbar {
+    background: #fff; padding: 10px 12px; display: flex; flex-wrap: wrap; gap: 8px;
+    align-items: center; border-bottom: 1px solid #d7dee5; position: sticky;
+    top: 96px; z-index: 15;
+  }
+  .toolbar label { font-size: 12px; color: #5a6b7a; display: block; }
+  .toolbar select {
+    font-size: 15px; padding: 8px 10px; border: 1px solid #b9c6d1; border-radius: 8px;
+    background: #fff; min-height: 42px;
+  }
+  .btn {
+    border: none; border-radius: 10px; padding: 10px 16px; font-size: 15px;
+    cursor: pointer; min-height: 44px; font-weight: 600;
+  }
+  .btn-primary { background: #2f7d5b; color: #fff; }
+  .btn-primary:active { background: #256548; }
+  .btn-ghost { background: #eef1f4; color: #2f4b63; border: 1px solid #b9c6d1; }
+  main { max-width: 980px; margin: 0 auto; padding: 12px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
+  .card {
+    background: #fff; border-radius: 12px; padding: 14px; border: 1px solid #d7dee5;
+    box-shadow: 0 1px 3px rgba(30,50,70,.06);
+  }
+  .card.overdue { border-color: #d98a80; box-shadow: 0 0 0 2px rgba(179,55,44,.18); }
+  .card.stale { border-color: #e8a34c; box-shadow: 0 0 0 2px rgba(200,110,20,.28); }
+  .stale-badge {
+    display: inline-block; margin-top: 10px; background: #c2570b; color: #fff;
+    border-radius: 8px; padding: 5px 10px; font-size: 13px; font-weight: 700;
+  }
+  .stalebar { display: flex; align-items: center; gap: 6px; margin-top: 8px; font-size: 12px; flex-wrap: wrap; }
+  .stalebar select {
+    font-size: 13px; padding: 4px 6px; border-radius: 6px; min-height: 30px;
+    border: 1px solid rgba(255,255,255,.5); background: #fff; color: #22303c;
+  }
+  .card .top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+  .card .name { font-size: 18px; font-weight: 700; }
+  .card .region { color: #5a6b7a; font-size: 13px; margin-top: 1px; }
+  .src {
+    font-size: 12px; background: #e7eef5; color: #2f4b63; border-radius: 6px;
+    padding: 3px 8px; white-space: nowrap; font-weight: 600;
+  }
+  .tags { display: flex; flex-direction: column; gap: 4px; align-items: flex-end; }
+  .typ {
+    font-size: 12px; background: #f3e9f7; color: #5b3a75; border-radius: 6px;
+    padding: 3px 8px; white-space: nowrap; font-weight: 600;
+  }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  .chip {
+    border-radius: 999px; padding: 7px 12px; font-size: 13px; font-weight: 700;
+    cursor: pointer; border: 1px solid transparent; min-height: 36px;
+  }
+  .chip small { font-weight: 400; opacity: .75; font-size: 11px; margin-right: 4px; }
+  .chip-status { background: #dcebf7; color: #17456e; border-color: #a9c8e4; }
+  .chip-wait { background: #fdf0d5; color: #7a5200; border-color: #ecd29a; }
+  .chip-conf { background: #e6e2f2; color: #463a75; border-color: #c6bde0; }
+  .chip-done { background: #e2efe7; color: #256548; border-color: #a9d3ba; }
+  .chip-owner[data-owner="木上"] { background: #e0f2ec; color: #1e5c46; border-color: #9fd0ba; }
+  .chip-owner[data-owner="斉藤"] { background: #fdeeda; color: #8a4d00; border-color: #f0c98a; }
+  .chip-owner[data-owner="サンキス本体"] { background: #eceff1; color: #455a64; border-color: #b0bec5; }
+  .chip-event { background: #e3f2f1; color: #14524c; border-color: #93c7c0; }
+  .chip-event.past { background: #fdecea; color: #b3372c; border-color: #d98a80; }
+  .chip-lost { background: #f6e3e1; color: #8a2f28; border-color: #dfaea8; }
+  .chip-cancel { background: #fde8d7; color: #9a4a00; border-color: #e8a34c; }
+  .chip-cancel-off { background: #fff; color: #8a97a3; border: 1px dashed #b9c6d1; font-weight: 600; }
+  .ev-item { display: inline-flex; gap: 4px; align-items: center; }
+  .ev-add { background: #fff; color: #2f4b63; border: 1px dashed #b9c6d1; font-weight: 600; }
+  .cal-add {
+    border: 1px solid #b9c6d1; background: #fff; color: #2f4b63; border-radius: 999px;
+    padding: 7px 12px; font-size: 13px; font-weight: 600; cursor: pointer; min-height: 36px;
+  }
+  .cal-add.small { padding: 4px 8px; font-size: 11px; min-height: 30px; }
+  .cal-add:active { background: #eef1f4; }
+  .next {
+    margin-top: 10px; background: #f6f8fa; border-radius: 8px; padding: 8px 10px;
+    font-size: 14px; display: flex; justify-content: space-between; gap: 8px; align-items: center;
+  }
+  .next .due { font-weight: 700; white-space: nowrap; }
+  .next .due.overdue { color: #b3372c; }
+  .next button {
+    border: 1px solid #b9c6d1; background: #fff; border-radius: 8px; padding: 6px 10px;
+    font-size: 13px; cursor: pointer; min-height: 36px; white-space: nowrap;
+  }
+  .actions { display: flex; gap: 8px; margin-top: 10px; }
+  .actions .btn { flex: 1; }
+  .btn-called { background: #2f6fb3; color: #fff; }
+  .btn-called:active { background: #255a94; }
+  .btn-absent { background: #8a97a3; color: #fff; }
+  .btn-absent:active { background: #6e7c88; }
+  .memo { margin-top: 10px; }
+  .memo textarea {
+    width: 100%; border: 1px solid #d7dee5; border-radius: 8px; padding: 8px;
+    font-size: 14px; font-family: inherit; resize: vertical; min-height: 40px; background: #fcfdfe;
+  }
+  .history { margin-top: 8px; }
+  .history summary { font-size: 13px; color: #5a6b7a; cursor: pointer; padding: 4px 0; }
+  .history ul { list-style: none; margin-top: 4px; border-top: 1px dashed #d7dee5; }
+  .history li { font-size: 13px; padding: 5px 2px; border-bottom: 1px dashed #eef1f4; color: #44586a; }
+  .history li .dt { color: #8a97a3; margin-right: 6px; white-space: nowrap; }
+  .empty { text-align: center; color: #5a6b7a; padding: 40px 0; }
+  footer { max-width: 980px; margin: 0 auto; padding: 6px 14px 28px; color: #8a97a3; font-size: 12px; }
+  footer button { background: none; border: none; color: #8a97a3; text-decoration: underline; cursor: pointer; font-size: 12px; padding: 4px; }
+  /* モーダル（選択ピッカー／フォーム） */
+  .overlay {
+    position: fixed; inset: 0; background: rgba(20,35,50,.5); display: none;
+    align-items: flex-end; justify-content: center; z-index: 50;
+  }
+  .overlay.open { display: flex; }
+  .sheet {
+    background: #fff; width: 100%; max-width: 560px; max-height: 88vh; overflow-y: auto;
+    border-radius: 16px 16px 0 0; padding: 18px 16px 22px;
+  }
+  @media (min-width: 640px) { .overlay { align-items: center; } .sheet { border-radius: 16px; } }
+  .sheet h2 { font-size: 16px; margin-bottom: 12px; }
+  .pick-list { display: flex; flex-wrap: wrap; gap: 8px; }
+  .pick-list button {
+    border: 1px solid #b9c6d1; background: #f6f8fa; border-radius: 999px; padding: 10px 16px;
+    font-size: 15px; cursor: pointer; min-height: 46px; font-weight: 600;
+  }
+  .pick-list button.current { background: #2f4b63; color: #fff; border-color: #2f4b63; }
+  .sheet .row { margin-bottom: 12px; }
+  .sheet .row label { display: block; font-size: 13px; color: #5a6b7a; margin-bottom: 4px; }
+  .sheet .row input, .sheet .row select {
+    width: 100%; font-size: 16px; padding: 10px; border: 1px solid #b9c6d1; border-radius: 8px; min-height: 46px;
+  }
+  .sheet .btns { display: flex; gap: 8px; margin-top: 14px; }
+  .sheet .btns .btn { flex: 1; }
+</style>
+</head>
+<body>
+<header id="hdr">
+  <h1>案件 進捗管理（独自アプリ試作）</h1>
+  <div class="summary" id="summary"></div>
+  <div class="modebar" id="modebar">
+    <span class="mlabel">表示モード：</span>
+    <button data-mode="木上">木上</button>
+    <button data-mode="斉藤">斉藤</button>
+    <button data-mode="次郎">次郎</button>
+  </div>
+  <p class="mode-note" id="modeNote"></p>
+  <div class="stalebar">
+    <label for="staleSel">放置アラート：最終更新から</label>
+    <select id="staleSel">
+      <option value="2">2日</option>
+      <option value="3">3日</option>
+      <option value="5">5日</option>
+      <option value="7">7日</option>
+    </select>
+    <span>以上動きのない「対応中」の案件を表示します</span>
+  </div>
+  <div class="viewbar" id="viewbar">
+    <button id="btnViewToggle">全体を見る</button>
+  </div>
+  <div class="addbar">
+    <button class="btn btn-primary" id="btnAdd">＋ 新規案件</button>
+  </div>
+</header>
+
+<div class="toolbar" id="toolbar">
+  <div id="fldSource">
+    <label for="fSource">出典ポータル</label>
+    <select id="fSource">
+      <option value="">すべて</option>
+      <option>タイナビ蓄電池</option>
+      <option>エコエネ</option>
+      <option>グリエネ</option>
+      <option>タイナビ</option>
+      <option>サンキス問い合わせ</option>
+      <option>訪問</option>
+    </select>
+  </div>
+  <div id="fldStatus">
+    <label for="fStatus">ステータス</label>
+    <select id="fStatus">
+      <option value="">すべて</option>
+    </select>
+  </div>
+  <div id="fldWait">
+    <label for="fWait">何待ちか</label>
+    <select id="fWait">
+      <option value="">すべて</option>
+    </select>
+  </div>
+  <div id="fldOwner">
+    <label for="fOwner">担当</label>
+    <select id="fOwner">
+      <option value="">すべて</option>
+      <option>木上</option>
+      <option>斉藤</option>
+      <option>サンキス本体</option>
+    </select>
+  </div>
+</div>
+
+<main>
+  <div class="owner-band" id="ownerBand"></div>
+  <div class="grid" id="grid"></div>
+  <div class="empty" id="empty" style="display:none;">条件に合う案件がありません</div>
+</main>
+
+<footer>
+  <p>※試作版です。データはこの端末のブラウザ内（localStorage）にのみ保存され、他の端末とは共有されません。収録データはすべて架空のサンプルです。</p>
+  <p><button id="btnReset">サンプルデータを初期状態に戻す</button></p>
+</footer>
+
+<!-- 選択ピッカー -->
+<div class="overlay" id="pickerOverlay">
+  <div class="sheet">
+    <h2 id="pickerTitle">選択</h2>
+    <div class="pick-list" id="pickerList"></div>
+    <div class="btns">
+      <button class="btn btn-ghost" id="pickerCancel">閉じる</button>
+    </div>
+  </div>
+</div>
+
+<!-- 次アクション編集 -->
+<div class="overlay" id="nextOverlay">
+  <div class="sheet">
+    <h2>次アクションを設定</h2>
+    <div class="row">
+      <label for="nextActionSel">やること</label>
+      <select id="nextActionSel"></select>
+    </div>
+    <div class="row">
+      <label for="nextDue">期日</label>
+      <input type="date" id="nextDue">
+    </div>
+    <div class="btns">
+      <button class="btn btn-ghost" id="nextClear">クリア</button>
+      <button class="btn btn-ghost" id="nextCancel">キャンセル</button>
+      <button class="btn btn-primary" id="nextSave">保存</button>
+    </div>
+  </div>
+</div>
+
+<!-- 予定編集 -->
+<div class="overlay" id="eventOverlay">
+  <div class="sheet">
+    <h2 id="eventTitle">予定を追加</h2>
+    <div class="row">
+      <label for="eventKind">種類</label>
+      <select id="eventKind"></select>
+    </div>
+    <div class="row">
+      <label for="eventInput">日時</label>
+      <input type="datetime-local" id="eventInput">
+    </div>
+    <div class="btns" id="eventGcalRow" style="display:none; margin-top:0;">
+      <button class="btn btn-ghost" id="eventGcal">カレンダーにも追加する</button>
+    </div>
+    <div class="btns">
+      <button class="btn btn-ghost" id="eventDelete">削除</button>
+      <button class="btn btn-ghost" id="eventCancel">キャンセル</button>
+      <button class="btn btn-primary" id="eventSave">保存</button>
+    </div>
+  </div>
+</div>
+
+<!-- 新規案件フォーム -->
+<div class="overlay" id="addOverlay">
+  <div class="sheet">
+    <h2>新規案件を追加</h2>
+    <div class="row">
+      <label for="addPref">都道府県</label>
+      <select id="addPref"></select>
+    </div>
+    <div class="row" id="addRegionSelRow">
+      <label for="addRegionSel">地域（市区町村まで）</label>
+      <select id="addRegionSel"></select>
+    </div>
+    <div class="row" id="addRegionTextRow" style="display:none;">
+      <label for="addRegion">地域（市区町村まで・自由入力）</label>
+      <input type="text" id="addRegion" placeholder="例：国分寺市">
+    </div>
+    <div class="row">
+      <label for="addName">氏名</label>
+      <input type="text" id="addName" placeholder="例：山田 太郎">
+    </div>
+    <div class="row">
+      <label for="addSource">出典ポータル</label>
+      <select id="addSource">
+        <option>タイナビ蓄電池</option>
+        <option>エコエネ</option>
+        <option>グリエネ</option>
+        <option>タイナビ</option>
+        <option>サンキス問い合わせ</option>
+        <option>訪問</option>
+      </select>
+    </div>
+    <div class="row">
+      <label for="addType">種別</label>
+      <select id="addType">
+        <option>太陽光＋蓄電池</option>
+        <option>蓄電池単体</option>
+      </select>
+    </div>
+    <div class="row">
+      <label for="addOwner">担当（自動提案は仮置き／変更可・確定は次郎さんの振り分け）</label>
+      <select id="addOwner">
+        <option>木上</option>
+        <option>斉藤</option>
+        <option>サンキス本体</option>
+      </select>
+    </div>
+    <div class="btns">
+      <button class="btn btn-ghost" id="addCancel">キャンセル</button>
+      <button class="btn btn-primary" id="addSave">追加する</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  var STATUSES = ["不出","対応中","契約","失注"];
+  var LOST_REASONS = ["キャンセル","クーリングオフ","施工不可","審査通らなかった","他社で決定","連絡つかず","予算・価格が合わず","検討中止・先送り","その他"];
+  var WAITS = ["連絡予定","返事待ち","再コール予定","図面待ち","設計待ち","見積作成中","訪問調整中","訪問予定","結果連絡待ち","完了"];
+  var CONFS = ["A","B","C","D","（なし）"];
+  var NEXT_ACTIONS = ["電話する","折り返しを待つ","見積を送る","資料を送る","訪問する","結果を確認する","その他"];
+  var OWNERS = ["木上","斉藤","サンキス本体"];
+  var TYPES = ["太陽光＋蓄電池","蓄電池単体"];
+  var PREFS = ["北海道","青森県","岩手県","宮城県","秋田県","山形県","福島県","茨城県","栃木県","群馬県","埼玉県","千葉県","東京都","神奈川県","新潟県","富山県","石川県","福井県","山梨県","長野県","岐阜県","静岡県","愛知県","三重県","滋賀県","京都府","大阪府","兵庫県","奈良県","和歌山県","鳥取県","島根県","岡山県","広島県","山口県","徳島県","香川県","愛媛県","高知県","福岡県","佐賀県","長崎県","熊本県","大分県","宮崎県","鹿児島県","沖縄県"];
+  /* 市区町村データ（東京・千葉・埼玉・神奈川のみ収録。政令市は「市＋区」を1選択肢にする） */
+  var CITIES = {
+    "東京都": ["千代田区","中央区","港区","新宿区","文京区","台東区","墨田区","江東区","品川区","目黒区","大田区","世田谷区","渋谷区","中野区","杉並区","豊島区","北区","荒川区","板橋区","練馬区","足立区","葛飾区","江戸川区","八王子市","立川市","武蔵野市","三鷹市","青梅市","府中市","昭島市","調布市","町田市","小金井市","小平市","日野市","東村山市","国分寺市","国立市","福生市","狛江市","東大和市","清瀬市","東久留米市","武蔵村山市","多摩市","稲城市","羽村市","あきる野市","西東京市","瑞穂町","日の出町","檜原村","奥多摩町","大島町","利島村","新島村","神津島村","三宅村","御蔵島村","八丈町","青ヶ島村","小笠原村"],
+    "千葉県": ["千葉市中央区","千葉市花見川区","千葉市稲毛区","千葉市若葉区","千葉市緑区","千葉市美浜区","銚子市","市川市","船橋市","館山市","木更津市","松戸市","野田市","茂原市","成田市","佐倉市","東金市","旭市","習志野市","柏市","勝浦市","市原市","流山市","八千代市","我孫子市","鴨川市","鎌ケ谷市","君津市","富津市","浦安市","四街道市","袖ケ浦市","八街市","印西市","白井市","富里市","南房総市","匝瑳市","香取市","山武市","いすみ市","大網白里市","酒々井町","栄町","神崎町","多古町","東庄町","九十九里町","芝山町","横芝光町","一宮町","睦沢町","長生村","白子町","長柄町","長南町","大多喜町","御宿町","鋸南町"],
+    "埼玉県": ["さいたま市西区","さいたま市北区","さいたま市大宮区","さいたま市見沼区","さいたま市中央区","さいたま市桜区","さいたま市浦和区","さいたま市南区","さいたま市緑区","さいたま市岩槻区","川越市","熊谷市","川口市","行田市","秩父市","所沢市","飯能市","加須市","本庄市","東松山市","春日部市","狭山市","羽生市","鴻巣市","深谷市","上尾市","草加市","越谷市","蕨市","戸田市","入間市","朝霞市","志木市","和光市","新座市","桶川市","久喜市","北本市","八潮市","富士見市","三郷市","蓮田市","坂戸市","幸手市","鶴ヶ島市","日高市","吉川市","ふじみ野市","白岡市","伊奈町","三芳町","毛呂山町","越生町","滑川町","嵐山町","小川町","川島町","吉見町","鳩山町","ときがわ町","横瀬町","皆野町","長瀞町","小鹿野町","東秩父村","美里町","神川町","上里町","寄居町","宮代町","杉戸町","松伏町"],
+    "神奈川県": ["横浜市鶴見区","横浜市神奈川区","横浜市西区","横浜市中区","横浜市南区","横浜市港南区","横浜市保土ケ谷区","横浜市旭区","横浜市磯子区","横浜市金沢区","横浜市港北区","横浜市緑区","横浜市青葉区","横浜市都筑区","横浜市戸塚区","横浜市栄区","横浜市泉区","横浜市瀬谷区","川崎市川崎区","川崎市幸区","川崎市中原区","川崎市高津区","川崎市多摩区","川崎市宮前区","川崎市麻生区","相模原市緑区","相模原市中央区","相模原市南区","横須賀市","平塚市","鎌倉市","藤沢市","小田原市","茅ヶ崎市","逗子市","三浦市","秦野市","厚木市","大和市","伊勢原市","海老名市","座間市","南足柄市","綾瀬市","葉山町","寒川町","大磯町","二宮町","中井町","大井町","松田町","山北町","開成町","箱根町","真鶴町","湯河原町","愛川町","清川村"]
+  };
+  var KIGAMI_PREFS = ["東京都","千葉県","埼玉県"];
+  var LS_KEY = "saito-battery-trial-v4";
+  var OLD_LS_KEY = "saito-battery-trial-v3";
+  var EVENT_KINDS = ["訪問","現調","納品","足場設置","工事","足場撤去","その他"];
+
+  /* 担当の自動振り分け：蓄電池単体は斉藤／東京・千葉・埼玉は木上／それ以外はサンキス本体 */
+  function suggestOwner(type, pref) {
+    if (type === "蓄電池単体") return "斉藤";
+    if (KIGAMI_PREFS.indexOf(pref) >= 0) return "木上";
+    return "サンキス本体";
+  }
+  function ownerOf(c) { return c.owner || suggestOwner(c.type, c.pref); }
+
+  function todayStr() {
+    var d = new Date();
+    return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+  }
+  function pad(n) { return (n < 10 ? "0" : "") + n; }
+  function nowLabel() {
+    var d = new Date();
+    return (d.getMonth() + 1) + "/" + d.getDate() + " " + pad(d.getHours()) + ":" + pad(d.getMinutes());
+  }
+  /* 現在日時を "YYYY-MM-DDTHH:MM" 形式で返す（updatedAt 用） */
+  function nowISO() {
+    var d = new Date();
+    return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate())
+      + "T" + pad(d.getHours()) + ":" + pad(d.getMinutes());
+  }
+  /* 履歴の日付（"M/D HH:MM" 形式）のうち最新のものを updatedAt の初期値として導出する */
+  function deriveUpdatedAt(c) {
+    var best = null;
+    (c.history || []).forEach(function (h) {
+      var m = String((h && h.dt) || "").match(/^(\d{1,2})\/(\d{1,2})\s+(\d{1,2}):(\d{2})/);
+      if (!m) return;
+      var now = new Date();
+      var d = new Date(now.getFullYear(), Number(m[1]) - 1, Number(m[2]), Number(m[3]), Number(m[4]));
+      if (d.getTime() > now.getTime() + 86400000) d.setFullYear(d.getFullYear() - 1);
+      if (!best || d.getTime() > best.getTime()) best = d;
+    });
+    if (!best) return "";
+    return best.getFullYear() + "-" + pad(best.getMonth() + 1) + "-" + pad(best.getDate())
+      + "T" + pad(best.getHours()) + ":" + pad(best.getMinutes());
+  }
+  function fmtDue(iso) {
+    if (!iso) return "";
+    var p = iso.split("-");
+    return Number(p[1]) + "/" + Number(p[2]);
+  }
+  var WEEKDAYS = ["日","月","火","水","木","金","土"];
+  /* "2026-12-15T14:00" → "12/15(火) 14:00" */
+  function fmtVisit(iso) {
+    if (!iso) return "";
+    var m = String(iso).match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/);
+    if (!m) return "";
+    var wd = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).getDay();
+    return Number(m[2]) + "/" + Number(m[3]) + "(" + WEEKDAYS[wd] + ") " + m[4] + ":" + m[5];
+  }
+  function isClosed(c) {
+    return c.wait === "完了" || c.status === "契約" || c.status === "失注";
+  }
+  /* 予定の日時を過ぎているのに案件が未完了なら true（従来の訪問アポ経過表示と同じ扱い） */
+  function isEventPast(c, ev) {
+    if (!ev || !ev.at || isClosed(c)) return false;
+    return new Date(ev.at).getTime() < Date.now();
+  }
+  /* Googleカレンダーの予定作成テンプレートURLを組み立てる（開始〜1時間後） */
+  function gcalUrl(c, ev) {
+    if (!ev || !ev.at) return "";
+    var m = String(ev.at).match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/);
+    if (!m) return "";
+    var start = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5]));
+    var end = new Date(start.getTime() + 60 * 60 * 1000);
+    function f(d) {
+      return d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate())
+        + "T" + pad(d.getHours()) + pad(d.getMinutes()) + pad(d.getSeconds());
+    }
+    var cleanName = String(c.name || "").replace(/（仮）/g, "").trim();
+    var title = ev.kind + " " + cleanName + "様（" + (c.region || "") + "）";
+    var lines = [];
+    lines.push("予定：" + ev.kind + " " + fmtVisit(ev.at));
+    lines.push("出典：" + (c.source || ""));
+    if (c.type) lines.push("種別：" + c.type);
+    lines.push("何待ちか：" + (c.wait || ""));
+    if (c.memo) lines.push("メモ：" + c.memo);
+    return "https://calendar.google.com/calendar/render?action=TEMPLATE"
+      + "&text=" + encodeURIComponent(title)
+      + "&dates=" + f(start) + "/" + f(end)
+      + "&details=" + encodeURIComponent(lines.join("\n"));
+  }
+  /* 旧データ移行：visitAt を kind=「訪問」の予定に変換し、events 配列を保証する */
+  function migrateCase(c) {
+    /* 旧ステータス（NG／他社契約／キャンセル）を「失注＋失注理由」に変換する */
+    if (c.status === "NG") {
+      c.status = "失注";
+    } else if (c.status === "他社契約") {
+      c.status = "失注";
+      if (!c.lostReason) c.lostReason = "他社で決定";
+    } else if (c.status === "キャンセル") {
+      c.status = "失注";
+      if (!c.lostReason) c.lostReason = "キャンセル";
+    }
+    if (typeof c.lostReason !== "string") c.lostReason = "";
+    /* ステータス簡素化（4種）に伴う移行：旧ステータスを新ステータスへ寄せる */
+    var STATUS_MAP = { "未対応": "不出", "再コール": "不出", "見込み": "対応中", "アポイント": "対応中", "見積もり提出": "対応中", "その他": "対応中" };
+    if (STATUS_MAP[c.status]) c.status = STATUS_MAP[c.status];
+    /* 何待ちかの選択肢変更に伴う移行：旧「資料待ち」を「図面待ち」へ変換する */
+    if (c.wait === "資料待ち") c.wait = "図面待ち";
+    /* 最終更新日時：未設定・形式不正なら履歴の最新日付から初期値を決める */
+    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(c.updatedAt || "")) c.updatedAt = deriveUpdatedAt(c);
+    /* キャンセル申請フラグの初期値補完 */
+    if (typeof c.cancelApplied !== "boolean") c.cancelApplied = false;
+    if (typeof c.cancelAppliedDate !== "string") c.cancelAppliedDate = "";
+    if (!Array.isArray(c.events)) c.events = [];
+    if (c.visitAt) {
+      var exists = c.events.some(function (ev) { return ev && ev.kind === "訪問" && ev.at === c.visitAt; });
+      if (!exists) c.events.push({ kind: "訪問", at: c.visitAt });
+      delete c.visitAt;
+    }
+    c.events = c.events.filter(function (ev) { return ev && ev.at; });
+    return c;
+  }
+  /* 予定を日時順に並べる（元のインデックス付き） */
+  function sortedEvents(c) {
+    return (c.events || []).map(function (ev, i) { return { ev: ev, i: i }; })
+      .sort(function (a, b) {
+        var d = String(a.ev.at).localeCompare(String(b.ev.at));
+        return d !== 0 ? d : a.i - b.i;
+      });
+  }
+  function uid() { return "c" + Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36); }
+
+  function seed() {
+    function h(dt, text) { return { dt: dt, text: text }; }
+    return [
+      { id: "s1", pref: "東京都", region: "国分寺市", name: "山本 直樹（仮）", source: "タイナビ", type: "太陽光＋蓄電池", owner: "木上", status: "不出", wait: "連絡予定", conf: "", nextAction: "電話する", nextDue: "2026-12-07", memo: "手動振り分け案件",
+        history: [h("12/6 15:02", "案件が入りました（タイナビ）")] },
+      { id: "s2", pref: "神奈川県", region: "川崎市幸区", name: "佐藤 花子（仮）", source: "エコエネ", type: "蓄電池単体", owner: "斉藤", status: "不出", wait: "再コール予定", conf: "C", nextAction: "電話する", nextDue: "2026-12-08", memo: "夕方以降がつながりやすい様子",
+        history: [h("12/7 16:14", "案件が入りました（エコエネ）"), h("12/8 10:05", "不在だった")] },
+      { id: "s3", pref: "神奈川県", region: "横須賀市", name: "田中 健二（仮）", source: "エコエネ", type: "太陽光＋蓄電池", owner: "サンキス本体", status: "対応中", wait: "結果連絡待ち", conf: "B", nextAction: "結果を確認する", nextDue: "", memo: "",
+        history: [h("12/2 10:12", "案件が入りました（エコエネ）"), h("12/4 15:44", "連絡した"), h("12/4 16:20", "見積書を送付")] },
+      { id: "s4", pref: "神奈川県", region: "藤沢市", name: "高橋 美咲（仮）", source: "タイナビ蓄電池", type: "蓄電池単体", owner: "斉藤", status: "対応中", wait: "訪問調整中", conf: "A", nextAction: "訪問する", nextDue: "2026-12-12", events: [{ kind: "訪問", at: "2026-12-13T10:30" }], memo: "週末の訪問希望",
+        history: [h("12/4 09:41", "案件が入りました（タイナビ蓄電池）"), h("12/5 13:15", "連絡した"), h("12/7 17:30", "訪問アポイント取得"), h("12/7 17:32", "予定を追加：訪問 12/13(日) 10:30")] },
+      { id: "s5", pref: "神奈川県", region: "茅ヶ崎市", name: "渡辺 翔太（仮）", source: "グリエネ", type: "太陽光＋蓄電池", owner: "サンキス本体", status: "対応中", wait: "図面待ち", conf: "C", nextAction: "資料を送る", nextDue: "2026-12-13", memo: "カタログ希望",
+        history: [h("12/3 13:37", "案件が入りました（グリエネ）"), h("12/5 10:28", "連絡した")] },
+      { id: "s6", pref: "埼玉県", region: "川口市", name: "伊藤 由美（仮）", source: "タイナビ", type: "太陽光＋蓄電池", owner: "木上", status: "不出", wait: "再コール予定", conf: "", nextAction: "電話する", nextDue: "2026-12-09", memo: "手動振り分け案件",
+        history: [h("12/6 08:26", "案件が入りました（タイナビ）"), h("12/8 19:03", "不在だった")] },
+      { id: "s7", pref: "神奈川県", region: "平塚市", name: "鈴木 一郎（仮）", source: "サンキス問い合わせ", type: "太陽光＋蓄電池", owner: "サンキス本体", status: "対応中", wait: "返事待ち", conf: "B", nextAction: "折り返しを待つ", nextDue: "", memo: "他社と比較中とのこと",
+        history: [h("12/5 11:20", "案件が入りました（サンキス問い合わせ）"), h("12/5 14:02", "連絡した"), h("12/5 14:10", "概要を説明し、資料送付を約束")] },
+      { id: "s8", pref: "埼玉県", region: "さいたま市浦和区", name: "中村 葵（仮）", source: "エコエネ", type: "太陽光＋蓄電池", owner: "木上", status: "対応中", wait: "見積作成中", conf: "B", nextAction: "見積を送る", nextDue: "2026-12-11", memo: "",
+        history: [h("12/5 09:02", "案件が入りました（エコエネ）"), h("12/7 11:49", "連絡した"), h("12/7 12:05", "現地調査の日程を調整中")] },
+      { id: "s9", pref: "千葉県", region: "千葉市若葉区", name: "小林 大輔（仮）", source: "エコエネ", type: "太陽光＋蓄電池", owner: "木上", status: "契約", wait: "完了", conf: "A", nextAction: "", nextDue: "", memo: "契約済み・工事日程確定",
+        events: [{ kind: "納品", at: "2026-12-18T09:00" }, { kind: "足場設置", at: "2026-12-19T09:00" }, { kind: "工事", at: "2026-12-21T09:00" }, { kind: "足場撤去", at: "2026-12-23T09:00" }],
+        history: [h("11/28 10:30", "案件が入りました（エコエネ）"), h("12/1 14:20", "連絡した"), h("12/6 16:40", "契約"), h("12/7 10:05", "予定を追加：納品 12/18(金) 09:00"), h("12/7 10:05", "予定を追加：足場設置 12/19(土) 09:00"), h("12/7 10:05", "予定を追加：工事 12/21(月) 09:00"), h("12/7 10:05", "予定を追加：足場撤去 12/23(水) 09:00")] },
+      { id: "s10", pref: "千葉県", region: "船橋市", name: "加藤 真理（仮）", source: "タイナビ", type: "太陽光＋蓄電池", owner: "木上", status: "失注", wait: "完了", conf: "", nextAction: "", nextDue: "", memo: "", lostReason: "他社で決定",
+        history: [h("11/30 12:15", "案件が入りました（タイナビ）"), h("12/3 09:58", "他社で契約済みと判明"), h("12/3 09:58", "失注理由：他社で決定")] },
+      { id: "s11", pref: "東京都", region: "多摩市", name: "山田 太郎（仮）", source: "訪問", type: "太陽光＋蓄電池", owner: "木上", status: "不出", wait: "連絡予定", conf: "", nextAction: "電話する", nextDue: "2026-12-09", memo: "",
+        history: [h("12/8 15:30", "案件が入りました（訪問）")] },
+      { id: "s12", pref: "神奈川県", region: "横浜市旭区", name: "井上 さくら（仮）", source: "タイナビ蓄電池", type: "蓄電池単体", owner: "斉藤", status: "失注", wait: "完了", conf: "D", nextAction: "", nextDue: "", memo: "設置条件が合わず", lostReason: "施工不可",
+        history: [h("12/1 11:11", "案件が入りました（タイナビ蓄電池）"), h("12/4 10:36", "連絡した"), h("12/4 10:40", "失注理由：施工不可")] }
+    ];
+  }
+
+  var cases;
+  try {
+    var raw = localStorage.getItem(LS_KEY);
+    if (!raw) raw = localStorage.getItem(OLD_LS_KEY); /* 旧バージョンの保存データを引き継ぐ */
+    cases = raw ? JSON.parse(raw) : seed();
+    if (!Array.isArray(cases) || cases.length === 0) cases = seed();
+  } catch (e) { cases = seed(); }
+  cases.forEach(migrateCase);
+
+  function save() {
+    try { localStorage.setItem(LS_KEY, JSON.stringify(cases)); } catch (e) { /* 保存不可環境では画面表示のみ */ }
+  }
+  save();
+
+  var grid = document.getElementById("grid");
+  var emptyEl = document.getElementById("empty");
+  var summaryEl = document.getElementById("summary");
+  var fSource = document.getElementById("fSource");
+  var fStatus = document.getElementById("fStatus");
+  var fWait = document.getElementById("fWait");
+  var fOwner = document.getElementById("fOwner");
+
+  /* ---- 表示モード（疑似ログイン） ---- */
+  var MODES = ["木上", "斉藤", "次郎"];
+  var MODE_KEY = LS_KEY + "-mode";
+  var mode = "木上";
+  try {
+    var savedMode = localStorage.getItem(MODE_KEY);
+    if (MODES.indexOf(savedMode) >= 0) mode = savedMode;
+  } catch (e) { /* 保存不可環境では初期モード */ }
+  var modebar = document.getElementById("modebar");
+  var modeNote = document.getElementById("modeNote");
+  var ownerBand = document.getElementById("ownerBand");
+  var hdr = document.getElementById("hdr");
+  var toolbarEl = document.getElementById("toolbar");
+
+  /* ---- ビュー（自分／全体）：木上・斉藤モード用。開いた時は常に自分ビューから ---- */
+  var VIEW_KEY = LS_KEY + "-view";
+  var view = "self";
+  function saveView() {
+    try { localStorage.setItem(VIEW_KEY, view); } catch (e) { /* 保存不可環境では保持しない */ }
+  }
+  saveView(); /* 前回の状態が残っていても、開始時は自分ビューにそろえる */
+  var btnViewToggle = document.getElementById("btnViewToggle");
+  function refreshViewToggle() {
+    btnViewToggle.textContent = view === "self"
+      ? "全体を見る（全" + cases.length + "件）"
+      : "自分の案件に戻る";
+  }
+  function applyViewClasses() {
+    document.body.classList.toggle("view-self", mode !== "次郎" && view === "self");
+    document.body.classList.toggle("view-all", mode !== "次郎" && view === "all");
+    refreshViewToggle();
+  }
+  btnViewToggle.addEventListener("click", function () {
+    view = view === "self" ? "all" : "self";
+    saveView();
+    /* ビュー切替時も絞り込みをリセットして混乱を防ぐ */
+    chipFilter = null;
+    fSource.value = ""; fStatus.value = ""; fWait.value = ""; fOwner.value = "";
+    applyViewClasses();
+    render();
+  });
+
+  function adjustToolbarTop() { toolbarEl.style.top = hdr.offsetHeight + "px"; }
+  window.addEventListener("resize", adjustToolbarTop);
+
+  function setMode(m, skipRender) {
+    mode = m;
+    try { localStorage.setItem(MODE_KEY, m); } catch (e) { /* 保存不可環境では保持しない */ }
+    /* 人を切り替えたら、その人の自分ビューから始める */
+    view = "self";
+    saveView();
+    document.body.className = "mode-" + (m === "木上" ? "kigami" : m === "斉藤" ? "saito" : "jiro");
+    applyViewClasses();
+    modeNote.textContent = "いまは" + m + "として見ています（試作の切替です）";
+    modebar.querySelectorAll("button").forEach(function (b) {
+      b.classList.toggle("active", b.getAttribute("data-mode") === m);
+    });
+    /* モード切替時は絞り込みをリセットして混乱を防ぐ */
+    chipFilter = null;
+    fSource.value = ""; fStatus.value = ""; fWait.value = ""; fOwner.value = "";
+    if (!skipRender) render();
+  }
+  modebar.querySelectorAll("button").forEach(function (b) {
+    b.addEventListener("click", function () { setMode(b.getAttribute("data-mode")); });
+  });
+
+  STATUSES.forEach(function (s) {
+    var o = document.createElement("option"); o.textContent = s; fStatus.appendChild(o);
+  });
+  WAITS.forEach(function (w) {
+    var o = document.createElement("option"); o.textContent = w; fWait.appendChild(o);
+  });
+  var nextActionSel = document.getElementById("nextActionSel");
+  NEXT_ACTIONS.forEach(function (a) {
+    var o = document.createElement("option"); o.textContent = a; nextActionSel.appendChild(o);
+  });
+
+  function isOverdue(c) {
+    return c.nextDue && c.wait !== "完了" && c.nextDue < todayStr();
+  }
+
+  /* ---- 放置アラート ---- */
+  var STALE_KEY = LS_KEY + "-stale-days";
+  var STALE_OPTIONS = [2, 3, 5, 7];
+  var staleDays = 3;
+  try {
+    var savedStale = Number(localStorage.getItem(STALE_KEY));
+    if (STALE_OPTIONS.indexOf(savedStale) >= 0) staleDays = savedStale;
+  } catch (e) { /* 保存不可環境では初期値3日 */ }
+  /* 意味のある操作のたびに最終更新日時を現在へ進める */
+  function touch(c) { c.updatedAt = nowISO(); }
+  /* 放置していれば経過日数、そうでなければ -1 を返す */
+  function staleDaysOf(c) {
+    if (c.status !== "対応中") return -1;
+    if (!c.updatedAt) return -1;
+    var t = new Date(c.updatedAt).getTime();
+    if (isNaN(t)) return -1;
+    var days = Math.floor((Date.now() - t) / 86400000);
+    if (days < staleDays) return -1;
+    /* 次アクションの期日が未来に決まっている案件は「予定が立っている」ので対象外 */
+    if (c.nextDue && c.nextDue > todayStr()) return -1;
+    return days;
+  }
+  function isStale(c) { return staleDaysOf(c) >= 0; }
+  var staleSel = document.getElementById("staleSel");
+  staleSel.value = String(staleDays);
+  staleSel.addEventListener("change", function () {
+    var v = Number(staleSel.value);
+    if (STALE_OPTIONS.indexOf(v) < 0) return;
+    staleDays = v;
+    try { localStorage.setItem(STALE_KEY, String(v)); } catch (e) { /* 保存不可環境では保持しない */ }
+    render();
+  });
+  function find(id) {
+    for (var i = 0; i < cases.length; i++) if (cases[i].id === id) return cases[i];
+    return null;
+  }
+  function log(c, text) { c.history.unshift({ dt: nowLabel(), text: text }); }
+  function esc(s) {
+    return String(s == null ? "" : s)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  /* ---- サマリチップによる絞り込み ---- */
+  var chipFilter = null; // null | {type:"status"|"wait"|"owner"|"overdue"|"stale", value:""}
+  function chipKey() {
+    return chipFilter ? chipFilter.type + ":" + (chipFilter.value || "") : "";
+  }
+  function chipMatch(c) {
+    if (!chipFilter) return true;
+    if (chipFilter.type === "status") return c.status === chipFilter.value;
+    if (chipFilter.type === "wait") return c.wait === chipFilter.value;
+    if (chipFilter.type === "owner") return ownerOf(c) === chipFilter.value;
+    if (chipFilter.type === "overdue") return isOverdue(c);
+    if (chipFilter.type === "stale") return isStale(c);
+    return true;
+  }
+  function pillBtn(type, value, label, count, extraCls) {
+    var key = type === "all" ? "" : type + ":" + value;
+    var sel = chipKey() === key;
+    return '<button type="button" class="pill' + (extraCls ? " " + extraCls : "") + (sel ? " selected" : "")
+      + '" data-chip="' + type + '" data-val="' + esc(value) + '">'
+      + label + ' <strong>' + count + '</strong> 件</button>';
+  }
+  function applyChip(type, value) {
+    var key = type === "all" ? "" : type + ":" + value;
+    /* 同じチップの再タップ（または全件チップ）で絞り込み解除 */
+    chipFilter = (type === "all" || chipKey() === key) ? null : { type: type, value: value };
+    /* チップ絞り込みとプルダウンが競合しないよう、プルダウン側はリセットする */
+    fSource.value = ""; fStatus.value = ""; fWait.value = ""; fOwner.value = "";
+    render();
+  }
+
+  function renderSummary() {
+    var odSelected = chipFilter && chipFilter.type === "overdue";
+    var stSelected = chipFilter && chipFilter.type === "stale";
+    if (mode !== "次郎" && view === "self") {
+      /* 自分ビュー：自分の件数だけのシンプルなサマリ */
+      var mine = cases.filter(function (c) { return ownerOf(c) === mode; });
+      var unS = mine.filter(function (c) { return c.status === "不出"; }).length;
+      var odS = mine.filter(isOverdue).length;
+      var stS = mine.filter(isStale).length;
+      var hs = pillBtn("all", "", esc(mode) + "の案件", mine.length)
+        + pillBtn("status", "不出", "不出", unS);
+      if (odS > 0 || odSelected) hs += pillBtn("overdue", "", "期日超過", odS, "alert");
+      if (stS > 0 || stSelected) hs += pillBtn("stale", "", "放置", stS, "alert");
+      summaryEl.innerHTML = hs;
+      return;
+    }
+    var un = cases.filter(function (c) { return c.status === "不出"; }).length;
+    var od = cases.filter(isOverdue).length;
+    var st = cases.filter(isStale).length;
+    var html = pillBtn("all", "", "全", cases.length)
+      + pillBtn("status", "不出", "不出", un)
+      + pillBtn("wait", "返事待ち", "返事待ち", cases.filter(function (c) { return c.wait === "返事待ち"; }).length)
+      + pillBtn("owner", "木上", "木上", cases.filter(function (c) { return ownerOf(c) === "木上"; }).length)
+      + pillBtn("owner", "斉藤", "斉藤", cases.filter(function (c) { return ownerOf(c) === "斉藤"; }).length)
+      + pillBtn("owner", "サンキス本体", "本体", cases.filter(function (c) { return ownerOf(c) === "サンキス本体"; }).length);
+    if (od > 0 || odSelected) html += pillBtn("overdue", "", "期日超過", od, "alert");
+    if (st > 0 || stSelected) html += pillBtn("stale", "", "放置", st, "alert");
+    summaryEl.innerHTML = html;
+  }
+
+  function renderOwnerBand() {
+    if (mode !== "次郎" && view !== "all") { ownerBand.innerHTML = ""; return; }
+    ownerBand.innerHTML = OWNERS.map(function (o) {
+      var mine = cases.filter(function (c) { return ownerOf(c) === o; });
+      var un = mine.filter(function (c) { return c.status === "不出"; }).length;
+      var od = mine.filter(isOverdue).length;
+      var sel = chipFilter && chipFilter.type === "owner" && chipFilter.value === o;
+      return '<div class="owner-block' + (sel ? " selected" : "") + '" data-chip="owner" data-val="' + esc(o) + '"><div class="ob-name">' + esc(o) + '</div>'
+        + '<div class="ob-nums">全 <strong>' + mine.length + '</strong> 件 ／ 不出 ' + un + ' 件'
+        + (od > 0 ? ' ／ <span class="ob-od">期日超過 ' + od + ' 件</span>' : '')
+        + '</div></div>';
+    }).join("");
+  }
+
+  function stallRank(c) {
+    if (isStale(c)) return 0;
+    if (isOverdue(c)) return 1;
+    if (c.status === "不出") return 2;
+    return 3;
+  }
+
+  function render() {
+    renderSummary();
+    renderOwnerBand();
+    var fs = fSource.value, ft = fStatus.value, fw = fWait.value, fo = fOwner.value;
+    var list = cases.filter(function (c) {
+      return (!fs || c.source === fs) && (!ft || c.status === ft) && (!fw || c.wait === fw)
+        && (!fo || ownerOf(c) === fo) && chipMatch(c);
+    });
+    if (mode !== "次郎" && view === "self") {
+      list = list.filter(function (c) { return ownerOf(c) === mode; });
+    }
+    /* モード別の並び替え（同順位では元の順序を保持） */
+    var indexed = list.map(function (c, i) { return { c: c, i: i }; });
+    if (mode === "木上") {
+      indexed.sort(function (a, b) {
+        var d = (ownerOf(a.c) === "木上" ? 0 : 1) - (ownerOf(b.c) === "木上" ? 0 : 1);
+        return d !== 0 ? d : a.i - b.i;
+      });
+    } else if (mode === "次郎") {
+      indexed.sort(function (a, b) {
+        var d = stallRank(a.c) - stallRank(b.c);
+        return d !== 0 ? d : a.i - b.i;
+      });
+    }
+    list = indexed.map(function (x) { return x.c; });
+    grid.innerHTML = "";
+    emptyEl.style.display = list.length ? "none" : "block";
+    list.forEach(function (c) {
+      var card = document.createElement("div");
+      card.className = "card" + (isOverdue(c) ? " overdue" : "") + (isStale(c) ? " stale" : "");
+      var waitCls = c.wait === "完了" ? "chip chip-wait chip-done" : "chip chip-wait";
+      var histHtml = c.history.map(function (h) {
+        return '<li><span class="dt">' + esc(h.dt) + '</span>' + esc(h.text) + '</li>';
+      }).join("");
+      var nextHtml;
+      if (c.nextAction) {
+        nextHtml = '<span>次：' + esc(c.nextAction) + '</span>'
+          + '<span class="due' + (isOverdue(c) ? " overdue" : "") + '">'
+          + (c.nextDue ? fmtDue(c.nextDue) + (isOverdue(c) ? "（期限超過）" : "まで") : "期日なし")
+          + '</span>'
+          + '<button data-act="next" data-id="' + c.id + '">変更</button>';
+      } else {
+        nextHtml = '<span>次アクション未設定</span><button data-act="next" data-id="' + c.id + '">設定</button>';
+      }
+      var staleHtml = isStale(c)
+        ? '<div><span class="stale-badge">' + staleDaysOf(c) + '日間動きなし</span></div>'
+        : "";
+      var lostHtml = "";
+      if (c.status === "失注") {
+        lostHtml = '<div class="chips" style="margin-top:6px;">'
+          + '<button class="chip chip-lost" data-act="lostreason" data-id="' + c.id + '"><small>失注理由</small>'
+          + (c.lostReason ? esc(c.lostReason) : "未選択") + '</button></div>';
+      }
+      var cancelHtml = '<div class="chips" style="margin-top:6px;">';
+      if (c.cancelApplied) {
+        cancelHtml += '<button class="chip chip-cancel" data-act="cancelapply" data-id="' + c.id + '">キャンセル申請中'
+          + (c.cancelAppliedDate ? "（" + fmtDue(c.cancelAppliedDate) + "申請）" : "") + '</button>';
+      } else {
+        cancelHtml += '<button class="chip chip-cancel-off" data-act="cancelapply" data-id="' + c.id + '">キャンセル申請</button>';
+      }
+      cancelHtml += '</div>';
+      var eventsHtml = '<div class="chips" style="margin-top:6px;">';
+      sortedEvents(c).forEach(function (x) {
+        var past = isEventPast(c, x.ev);
+        eventsHtml += '<span class="ev-item"><button class="chip chip-event' + (past ? " past" : "")
+          + '" data-act="event" data-id="' + c.id + '" data-idx="' + x.i + '">'
+          + '<small>' + esc(x.ev.kind) + '</small>' + esc(fmtVisit(x.ev.at))
+          + (past ? "（日時経過）" : "") + '</button>'
+          + '<button class="cal-add small" data-act="gcal" data-id="' + c.id + '" data-idx="' + x.i + '">カレンダーに追加</button></span>';
+      });
+      eventsHtml += '<button class="chip ev-add" data-act="addevent" data-id="' + c.id + '">＋予定を追加</button></div>';
+      card.innerHTML =
+        '<div class="top"><div><div class="name">' + esc(c.name) + '</div>'
+        + '<div class="region">' + (c.pref ? esc(c.pref) + " " : "") + esc(c.region) + '</div></div>'
+        + '<span class="tags"><span class="src">' + esc(c.source) + '</span>'
+        + (c.type ? '<span class="typ">' + esc(c.type) + '</span>' : "") + '</span></div>'
+        + staleHtml
+        + '<div class="chips">'
+        + '<button class="chip chip-owner" data-owner="' + esc(ownerOf(c)) + '" data-act="owner" data-id="' + c.id + '"><small>担当</small>' + esc(ownerOf(c)) + '</button>'
+        + '<button class="chip chip-status" data-act="status" data-id="' + c.id + '"><small>状態</small>' + esc(c.status) + '</button>'
+        + '<button class="' + waitCls + '" data-act="wait" data-id="' + c.id + '"><small>何待ち</small>' + esc(c.wait) + '</button>'
+        + '<button class="chip chip-conf" data-act="conf" data-id="' + c.id + '"><small>確度</small>' + (c.conf ? esc(c.conf) : "未設定") + '</button>'
+        + '</div>'
+        + lostHtml
+        + cancelHtml
+        + eventsHtml
+        + '<div class="next">' + nextHtml + '</div>'
+        + '<div class="actions">'
+        + '<button class="btn btn-called" data-act="called" data-id="' + c.id + '">連絡した</button>'
+        + '<button class="btn btn-absent" data-act="absent" data-id="' + c.id + '">不在だった</button>'
+        + '</div>'
+        + '<div class="memo"><textarea data-memo="' + c.id + '" placeholder="メモ（自由入力はここだけ）">' + esc(c.memo) + '</textarea></div>'
+        + '<details class="history"><summary>履歴（' + c.history.length + '件）</summary><ul>' + histHtml + '</ul></details>';
+      grid.appendChild(card);
+    });
+    grid.querySelectorAll("textarea[data-memo]").forEach(function (ta) {
+      ta.addEventListener("change", function () {
+        var c = find(ta.getAttribute("data-memo"));
+        if (c) { c.memo = ta.value; save(); }
+      });
+    });
+    adjustToolbarTop();
+  }
+
+  /* ---- 選択ピッカー ---- */
+  var pickerOverlay = document.getElementById("pickerOverlay");
+  var pickerTitle = document.getElementById("pickerTitle");
+  var pickerList = document.getElementById("pickerList");
+  var pickerTarget = null; // {id, kind}
+
+  function openPicker(id, kind, title, options, current) {
+    pickerTarget = { id: id, kind: kind };
+    pickerTitle.textContent = title;
+    pickerList.innerHTML = "";
+    options.forEach(function (opt) {
+      var b = document.createElement("button");
+      b.textContent = opt;
+      if (opt === current) b.className = "current";
+      b.addEventListener("click", function () { applyPick(opt); });
+      pickerList.appendChild(b);
+    });
+    pickerOverlay.classList.add("open");
+  }
+  function closePicker() { pickerOverlay.classList.remove("open"); pickerTarget = null; }
+  function applyPick(opt) {
+    if (!pickerTarget) return;
+    var c = find(pickerTarget.id);
+    if (!c) { closePicker(); return; }
+    var changed = false;
+    if (pickerTarget.kind === "status") {
+      if (c.status !== opt) { c.status = opt; log(c, "ステータスを「" + opt + "」に変更"); changed = true; }
+      if (opt === "契約" || opt === "失注") {
+        if (c.wait !== "完了") changed = true;
+        c.wait = "完了";
+      }
+    } else if (pickerTarget.kind === "wait") {
+      if (c.wait !== opt) { c.wait = opt; log(c, "何待ちかを「" + opt + "」に変更"); changed = true; }
+    } else if (pickerTarget.kind === "conf") {
+      var v = opt === "（なし）" ? "" : opt;
+      if (c.conf !== v) { c.conf = v; log(c, v ? "確度を「" + v + "」に変更" : "確度を未設定に戻した"); changed = true; }
+    } else if (pickerTarget.kind === "owner") {
+      if (ownerOf(c) !== opt) { c.owner = opt; log(c, "担当を「" + opt + "」に変更"); changed = true; }
+    } else if (pickerTarget.kind === "lostreason") {
+      var lr = opt === "（未選択）" ? "" : opt;
+      if ((c.lostReason || "") !== lr) {
+        c.lostReason = lr;
+        log(c, lr ? "失注理由：" + lr : "失注理由を未選択に戻した");
+        changed = true;
+      }
+    }
+    if (changed) touch(c);
+    save(); render(); closePicker();
+  }
+  document.getElementById("pickerCancel").addEventListener("click", closePicker);
+  pickerOverlay.addEventListener("click", function (e) { if (e.target === pickerOverlay) closePicker(); });
+
+  /* ---- 次アクション編集 ---- */
+  var nextOverlay = document.getElementById("nextOverlay");
+  var nextDue = document.getElementById("nextDue");
+  var nextTargetId = null;
+  function openNext(id) {
+    var c = find(id); if (!c) return;
+    nextTargetId = id;
+    nextActionSel.value = c.nextAction || "電話する";
+    nextDue.value = c.nextDue || "";
+    nextOverlay.classList.add("open");
+  }
+  function closeNext() { nextOverlay.classList.remove("open"); nextTargetId = null; }
+  document.getElementById("nextSave").addEventListener("click", function () {
+    var c = find(nextTargetId); if (!c) { closeNext(); return; }
+    c.nextAction = nextActionSel.value;
+    c.nextDue = nextDue.value || "";
+    log(c, "次アクションを「" + c.nextAction + (c.nextDue ? "（" + fmtDue(c.nextDue) + "まで）" : "") + "」に設定");
+    touch(c);
+    save(); render(); closeNext();
+  });
+  document.getElementById("nextClear").addEventListener("click", function () {
+    var c = find(nextTargetId); if (!c) { closeNext(); return; }
+    c.nextAction = ""; c.nextDue = "";
+    log(c, "次アクションをクリア");
+    touch(c);
+    save(); render(); closeNext();
+  });
+  document.getElementById("nextCancel").addEventListener("click", closeNext);
+  nextOverlay.addEventListener("click", function (e) { if (e.target === nextOverlay) closeNext(); });
+
+  /* ---- 予定（イベント）編集 ---- */
+  var eventOverlay = document.getElementById("eventOverlay");
+  var eventTitle = document.getElementById("eventTitle");
+  var eventKindSel = document.getElementById("eventKind");
+  var eventInput = document.getElementById("eventInput");
+  var eventGcalRow = document.getElementById("eventGcalRow");
+  var eventDeleteBtn = document.getElementById("eventDelete");
+  var eventTarget = null; // {id, idx} idx=-1 は新規追加
+  EVENT_KINDS.forEach(function (k) {
+    var o = document.createElement("option"); o.textContent = k; eventKindSel.appendChild(o);
+  });
+  function showEventGcal(show) { eventGcalRow.style.display = show ? "flex" : "none"; }
+  function openEvent(id, idx) {
+    var c = find(id); if (!c) return;
+    if (!Array.isArray(c.events)) c.events = [];
+    eventTarget = { id: id, idx: idx };
+    if (idx >= 0 && c.events[idx]) {
+      eventTitle.textContent = "予定を編集";
+      eventKindSel.value = c.events[idx].kind || "その他";
+      eventInput.value = c.events[idx].at || "";
+      eventDeleteBtn.style.display = "";
+    } else {
+      eventTarget.idx = -1;
+      eventTitle.textContent = "予定を追加";
+      eventKindSel.value = "訪問";
+      eventInput.value = "";
+      eventDeleteBtn.style.display = "none";
+    }
+    showEventGcal(false);
+    eventOverlay.classList.add("open");
+  }
+  function closeEvent() {
+    eventOverlay.classList.remove("open");
+    eventTarget = null;
+    showEventGcal(false);
+  }
+  document.getElementById("eventSave").addEventListener("click", function () {
+    if (!eventTarget) { closeEvent(); return; }
+    var c = find(eventTarget.id); if (!c) { closeEvent(); return; }
+    if (!eventInput.value) { alert("日時を入力してください"); return; }
+    if (!Array.isArray(c.events)) c.events = [];
+    var ev = { kind: eventKindSel.value, at: eventInput.value };
+    if (eventTarget.idx >= 0 && c.events[eventTarget.idx]) {
+      c.events[eventTarget.idx] = ev;
+      log(c, "予定を変更：" + ev.kind + " " + fmtVisit(ev.at));
+    } else {
+      c.events.push(ev);
+      eventTarget.idx = c.events.length - 1;
+      eventTitle.textContent = "予定を編集";
+      eventDeleteBtn.style.display = "";
+      log(c, "予定を追加：" + ev.kind + " " + fmtVisit(ev.at));
+    }
+    touch(c);
+    save(); render();
+    /* 保存後はシートを開いたままにし、「カレンダーにも追加する」を出す */
+    showEventGcal(true);
+  });
+  document.getElementById("eventGcal").addEventListener("click", function () {
+    if (!eventTarget) return;
+    var c = find(eventTarget.id); if (!c) return;
+    if (!eventInput.value) return;
+    var u = gcalUrl(c, { kind: eventKindSel.value, at: eventInput.value });
+    if (u) window.open(u, "_blank");
+  });
+  eventDeleteBtn.addEventListener("click", function () {
+    if (!eventTarget) { closeEvent(); return; }
+    var c = find(eventTarget.id); if (!c) { closeEvent(); return; }
+    if (eventTarget.idx >= 0 && Array.isArray(c.events) && c.events[eventTarget.idx]) {
+      var ev = c.events[eventTarget.idx];
+      c.events.splice(eventTarget.idx, 1);
+      log(c, "予定を削除：" + ev.kind + " " + fmtVisit(ev.at));
+      touch(c);
+    }
+    save(); render(); closeEvent();
+  });
+  document.getElementById("eventCancel").addEventListener("click", closeEvent);
+  eventOverlay.addEventListener("click", function (e) { if (e.target === eventOverlay) closeEvent(); });
+
+  /* ---- カード上のボタン ---- */
+  grid.addEventListener("click", function (e) {
+    var b = e.target.closest("[data-act]");
+    if (!b) return;
+    var id = b.getAttribute("data-id");
+    var act = b.getAttribute("data-act");
+    var c = find(id);
+    if (!c) return;
+    if (act === "called") {
+      log(c, "連絡した");
+      c.wait = "返事待ち";
+      if (c.status === "不出") {
+        c.status = "対応中";
+        log(c, "対応中に変更（連絡がつながったため）");
+      }
+      touch(c);
+      save(); render();
+    } else if (act === "absent") {
+      log(c, "不在だった");
+      /* 不在だったではステータスは変えない（不出のまま） */
+      c.wait = "再コール予定";
+      touch(c);
+      save(); render();
+    } else if (act === "status") {
+      openPicker(id, "status", "ステータスを変更", STATUSES, c.status);
+    } else if (act === "wait") {
+      openPicker(id, "wait", "「何待ちか」を変更", WAITS, c.wait);
+    } else if (act === "conf") {
+      openPicker(id, "conf", "確度を変更", CONFS, c.conf || "（なし）");
+    } else if (act === "owner") {
+      openPicker(id, "owner", "担当を変更", OWNERS, ownerOf(c));
+    } else if (act === "lostreason") {
+      openPicker(id, "lostreason", "失注理由を選択", ["（未選択）"].concat(LOST_REASONS), c.lostReason || "（未選択）");
+    } else if (act === "cancelapply") {
+      if (c.cancelApplied) {
+        c.cancelApplied = false;
+        c.cancelAppliedDate = "";
+        log(c, "キャンセル申請を取り消した");
+      } else {
+        c.cancelApplied = true;
+        c.cancelAppliedDate = todayStr();
+        log(c, "キャンセル申請をした");
+      }
+      touch(c);
+      save(); render();
+    } else if (act === "next") {
+      openNext(id);
+    } else if (act === "event") {
+      openEvent(id, Number(b.getAttribute("data-idx")));
+    } else if (act === "addevent") {
+      openEvent(id, -1);
+    } else if (act === "gcal") {
+      var ev = (c.events || [])[Number(b.getAttribute("data-idx"))];
+      var u = gcalUrl(c, ev);
+      if (u) window.open(u, "_blank");
+    }
+  });
+
+  /* ---- 絞り込み ---- */
+  [fSource, fStatus, fWait, fOwner].forEach(function (el) {
+    el.addEventListener("change", function () {
+      /* プルダウンを変えたらチップ絞り込みはリセットする（競合防止） */
+      chipFilter = null;
+      render();
+    });
+  });
+
+  /* ---- サマリチップ／担当別サマリのタップで絞り込み ---- */
+  summaryEl.addEventListener("click", function (e) {
+    var b = e.target.closest("[data-chip]");
+    if (b) applyChip(b.getAttribute("data-chip"), b.getAttribute("data-val") || "");
+  });
+  ownerBand.addEventListener("click", function (e) {
+    var b = e.target.closest("[data-chip]");
+    if (b) applyChip(b.getAttribute("data-chip"), b.getAttribute("data-val") || "");
+  });
+
+  /* ---- 新規追加 ---- */
+  var addOverlay = document.getElementById("addOverlay");
+  var addPref = document.getElementById("addPref");
+  var addType = document.getElementById("addType");
+  var addOwner = document.getElementById("addOwner");
+  PREFS.forEach(function (p) {
+    var o = document.createElement("option"); o.textContent = p; addPref.appendChild(o);
+  });
+  addPref.value = "東京都";
+  function refreshOwnerSuggestion() { addOwner.value = suggestOwner(addType.value, addPref.value); }
+  addType.addEventListener("change", refreshOwnerSuggestion);
+  addPref.addEventListener("change", function () { refreshOwnerSuggestion(); refreshRegionOptions(); });
+  refreshOwnerSuggestion();
+
+  /* ---- 地域（市区町村）の連動プルダウン ---- */
+  var addRegionSel = document.getElementById("addRegionSel");
+  var addRegionSelRow = document.getElementById("addRegionSelRow");
+  var addRegionTextRow = document.getElementById("addRegionTextRow");
+  var addRegionText = document.getElementById("addRegion");
+  var REGION_OTHER = "__other__";
+  function refreshRegionOptions() {
+    var list = CITIES[addPref.value];
+    addRegionSel.innerHTML = "";
+    if (list) {
+      /* 収録済みの都道府県：市区町村プルダウンを表示 */
+      addRegionSelRow.style.display = "";
+      var o0 = document.createElement("option");
+      o0.value = ""; o0.textContent = "（未選択）";
+      addRegionSel.appendChild(o0);
+      list.forEach(function (nm) {
+        var o = document.createElement("option"); o.value = nm; o.textContent = nm; addRegionSel.appendChild(o);
+      });
+      var oo = document.createElement("option");
+      oo.value = REGION_OTHER; oo.textContent = "その他（自由入力）";
+      addRegionSel.appendChild(oo);
+      addRegionSel.value = "";
+      addRegionTextRow.style.display = "none";
+    } else {
+      /* 未収録の都道府県：自由入力欄に切り替え */
+      addRegionSelRow.style.display = "none";
+      addRegionTextRow.style.display = "";
+    }
+  }
+  addRegionSel.addEventListener("change", function () {
+    addRegionTextRow.style.display = (addRegionSel.value === REGION_OTHER) ? "" : "none";
+  });
+  function currentRegionValue() {
+    if (CITIES[addPref.value]) {
+      if (addRegionSel.value === REGION_OTHER) return addRegionText.value.trim();
+      return addRegionSel.value;
+    }
+    return addRegionText.value.trim();
+  }
+  refreshRegionOptions();
+  document.getElementById("btnAdd").addEventListener("click", function () {
+    refreshOwnerSuggestion();
+    refreshRegionOptions();
+    addOverlay.classList.add("open");
+  });
+  document.getElementById("addCancel").addEventListener("click", function () {
+    addOverlay.classList.remove("open");
+  });
+  addOverlay.addEventListener("click", function (e) { if (e.target === addOverlay) addOverlay.classList.remove("open"); });
+  document.getElementById("addSave").addEventListener("click", function () {
+    var pref = addPref.value;
+    var region = currentRegionValue();
+    var name = document.getElementById("addName").value.trim();
+    var source = document.getElementById("addSource").value;
+    var type = addType.value;
+    var owner = addOwner.value;
+    if (!name) { alert("氏名を入力してください"); return; }
+    var c = {
+      id: uid(), pref: pref, region: region, name: name, source: source, type: type, owner: owner,
+      status: "不出", wait: "連絡予定", conf: "", lostReason: "", cancelApplied: false, cancelAppliedDate: "",
+      updatedAt: nowISO(),
+      nextAction: "電話する", nextDue: todayStr(), events: [], memo: "",
+      history: [{ dt: nowLabel(), text: "案件が入りました（" + source + "／" + type + "／担当：" + owner + "）" }]
+    };
+    cases.unshift(c);
+    save(); render();
+    addRegionText.value = "";
+    addRegionSel.value = "";
+    addRegionTextRow.style.display = CITIES[pref] ? "none" : "";
+    document.getElementById("addName").value = "";
+    addOverlay.classList.remove("open");
+  });
+
+  /* ---- リセット ---- */
+  document.getElementById("btnReset").addEventListener("click", function () {
+    if (!confirm("入力した内容を消して、サンプルデータの初期状態に戻しますか？")) return;
+    cases = seed();
+    cases.forEach(migrateCase);
+    save(); render();
+  });
+
+  setMode(mode, true);
+  render();
+})();
+</script>
+</body>
+</html>
