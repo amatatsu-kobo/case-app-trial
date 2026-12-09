@@ -66,6 +66,8 @@
   }
   .hdr-toggle:active { background: rgba(255,255,255,.3); }
   #btnAddMini { display: none; min-height: 36px; padding: 6px 12px; font-size: 13px; border-radius: 8px; }
+  #btnTodayMini { display: none; font-size: 12px; padding: 6px 10px; }
+  #btnTodayMini strong { font-size: 14px; }
   header.collapsed { padding: 8px 12px; }
   header.collapsed .hdr-top { align-items: center; }
   header.collapsed .hdr-top .t-full { display: none; }
@@ -73,6 +75,7 @@
   header.collapsed .hdr-top h1 { font-size: 15px; }
   header.collapsed #hdrBody { display: none; }
   header.collapsed #btnAddMini { display: inline-block; }
+  header.collapsed #btnTodayMini { display: inline-block; }
   /* 担当別サマリ帯（次郎モード／全体ビュー） */
   .owner-band { display: none; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
   body.mode-jiro .owner-band, body.view-all .owner-band { display: flex; }
@@ -98,6 +101,10 @@
   .toolbar select {
     font-size: 15px; padding: 8px 10px; border: 1px solid #b9c6d1; border-radius: 8px;
     background: #fff; min-height: 42px;
+  }
+  .toolbar input[type="search"] {
+    font-size: 15px; padding: 8px 10px; border: 1px solid #b9c6d1; border-radius: 8px;
+    background: #fff; min-height: 42px; width: 180px; max-width: 62vw; font-family: inherit;
   }
   .btn {
     border: none; border-radius: 10px; padding: 10px 16px; font-size: 15px;
@@ -126,6 +133,9 @@
   .card .top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
   .card .name { font-size: 18px; font-weight: 700; }
   .card .region { color: #5a6b7a; font-size: 13px; margin-top: 1px; }
+  .card .phone { margin-top: 3px; font-size: 14px; }
+  .card .phone a { color: #2f6fb3; font-weight: 600; text-decoration: none; }
+  .card .phone a:active { text-decoration: underline; }
   .src {
     font-size: 12px; background: #e7eef5; color: #2f4b63; border-radius: 6px;
     padding: 3px 8px; white-space: nowrap; font-weight: 600;
@@ -230,6 +240,7 @@
   <div class="hdr-top">
     <h1><span class="t-full">案件 進捗管理（独自アプリ試作）</span><span class="t-short">案件 進捗管理</span></h1>
     <div class="hdr-top-btns">
+      <button class="hdr-toggle" id="btnTodayMini">今日やること <strong>0</strong> 件</button>
       <button class="btn btn-primary" id="btnAddMini">＋ 新規案件</button>
       <button class="hdr-toggle" id="btnHdrToggle" aria-expanded="true">▲ しまう</button>
     </div>
@@ -264,6 +275,10 @@
 </header>
 
 <div class="toolbar" id="toolbar">
+  <div id="fldSearch">
+    <label for="fSearch">検索（氏名・地域）</label>
+    <input type="search" id="fSearch" placeholder="氏名・都道府県・市区町村">
+  </div>
   <div id="fldSource">
     <label for="fSource">出典ポータル</label>
     <select id="fSource">
@@ -385,6 +400,10 @@
       <input type="text" id="addName" placeholder="例：山田 太郎">
     </div>
     <div class="row">
+      <label for="addPhone">電話番号（任意）</label>
+      <input type="tel" id="addPhone" placeholder="例：090-0000-0000">
+    </div>
+    <div class="row">
       <label for="addSource">出典ポータル</label>
       <select id="addSource">
         <option>タイナビ蓄電池</option>
@@ -462,6 +481,12 @@
 
   function todayStr() {
     var d = new Date();
+    return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+  }
+  /* 翌日の日付を "YYYY-MM-DD" 形式で返す（端末のローカル日付） */
+  function tomorrowStr() {
+    var d = new Date();
+    d.setDate(d.getDate() + 1);
     return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
   }
   function pad(n) { return (n < 10 ? "0" : "") + n; }
@@ -574,6 +599,8 @@
     /* キャンセル申請フラグの初期値補完 */
     if (typeof c.cancelApplied !== "boolean") c.cancelApplied = false;
     if (typeof c.cancelAppliedDate !== "string") c.cancelAppliedDate = "";
+    /* 電話番号フィールドの初期値補完（未設定なら空文字） */
+    if (typeof c.phone !== "string") c.phone = "";
     if (!Array.isArray(c.events)) c.events = [];
     if (c.visitAt) {
       var exists = c.events.some(function (ev) { return ev && ev.kind === "訪問" && ev.at === c.visitAt; });
@@ -595,7 +622,7 @@
 
   function seed() {
     function h(dt, text) { return { dt: dt, text: text }; }
-    return [
+    var list = [
       { id: "s1", pref: "東京都", region: "国分寺市", name: "山本 直樹（仮）", source: "タイナビ", type: "太陽光＋蓄電池", owner: "木上", status: "不出", wait: "連絡予定", conf: "", nextAction: "電話する", nextDue: "2026-12-07", memo: "手動振り分け案件",
         history: [h("12/6 15:02", "案件が入りました（タイナビ）")] },
       { id: "s2", pref: "神奈川県", region: "川崎市幸区", name: "佐藤 花子（仮）", source: "エコエネ", type: "蓄電池単体", owner: "斉藤", status: "不出", wait: "再コール予定", conf: "C", nextAction: "電話する", nextDue: "2026-12-08", memo: "夕方以降がつながりやすい様子",
@@ -622,6 +649,9 @@
       { id: "s12", pref: "神奈川県", region: "横浜市旭区", name: "井上 さくら（仮）", source: "タイナビ蓄電池", type: "蓄電池単体", owner: "斉藤", status: "失注", wait: "完了", conf: "D", nextAction: "", nextDue: "", memo: "設置条件が合わず", lostReason: "施工不可",
         history: [h("12/1 11:11", "案件が入りました（タイナビ蓄電池）"), h("12/4 10:36", "連絡した"), h("12/4 10:40", "失注理由：施工不可")] }
     ];
+    /* 架空データには動作確認用のダミー電話番号（090-0000-00XX）を付ける */
+    list.forEach(function (c, i) { if (!c.phone) c.phone = "090-0000-" + ("000" + (i + 1)).slice(-4); });
+    return list;
   }
 
   var cases;
@@ -645,6 +675,24 @@
   var fStatus = document.getElementById("fStatus");
   var fWait = document.getElementById("fWait");
   var fOwner = document.getElementById("fOwner");
+  var fSearch = document.getElementById("fSearch");
+  /* 検索語（氏名・都道府県・市区町村への部分一致）。保存はせず、リロードで消える */
+  var searchQuery = "";
+  fSearch.addEventListener("input", function () {
+    searchQuery = fSearch.value;
+    render();
+  });
+  function resetSearch() {
+    searchQuery = "";
+    fSearch.value = "";
+  }
+  function searchMatch(c) {
+    var q = searchQuery.trim();
+    if (!q) return true;
+    return (c.name || "").indexOf(q) >= 0
+      || (c.pref || "").indexOf(q) >= 0
+      || (c.region || "").indexOf(q) >= 0;
+  }
 
   /* ---- 表示モード（疑似ログイン） ---- */
   var MODES = ["木上", "斉藤", "次郎"];
@@ -684,6 +732,7 @@
     /* ビュー切替時も絞り込みをリセットして混乱を防ぐ */
     chipFilter = null;
     fSource.value = ""; fStatus.value = ""; fWait.value = ""; fOwner.value = "";
+    resetSearch();
     applyViewClasses();
     render();
   });
@@ -711,6 +760,20 @@
   document.getElementById("btnAddMini").addEventListener("click", function () {
     document.getElementById("btnAdd").click();
   });
+  /* 折りたたみバーに出す「今日やること」件数（集計はサマリチップと同じものを renderSummary から反映） */
+  var btnTodayMini = document.getElementById("btnTodayMini");
+  function setTodayMini(n) {
+    btnTodayMini.innerHTML = "今日やること <strong>" + n + "</strong> 件";
+  }
+  btnTodayMini.addEventListener("click", function () {
+    /* ヘッダーを開いて「今日やること」絞り込みをONにする */
+    hdrCollapsed = false;
+    try { localStorage.setItem(HDR_KEY, "0"); } catch (e) { /* 保存不可環境では保持しない */ }
+    applyHdrCollapsed();
+    chipFilter = { type: "today", value: "" };
+    fSource.value = ""; fStatus.value = ""; fWait.value = ""; fOwner.value = "";
+    render();
+  });
   applyHdrCollapsed();
 
   function setMode(m, skipRender) {
@@ -728,6 +791,7 @@
     /* モード切替時は絞り込みをリセットして混乱を防ぐ */
     chipFilter = null;
     fSource.value = ""; fStatus.value = ""; fWait.value = ""; fOwner.value = "";
+    resetSearch();
     if (!skipRender) render();
   }
   modebar.querySelectorAll("button").forEach(function (b) {
@@ -841,6 +905,7 @@
       var odS = mine.filter(isOverdue).length;
       var stS = mine.filter(isStale).length;
       var tdS = mine.filter(isTodayTask).length;
+      setTodayMini(tdS);
       var hs = pillBtn("all", "", esc(mode) + "の案件", mine.length)
         + pillBtn("today", "", "今日やること", tdS)
         + pillBtn("status", "連絡つかず", "連絡つかず", unS);
@@ -853,6 +918,7 @@
     var od = cases.filter(isOverdue).length;
     var st = cases.filter(isStale).length;
     var td = cases.filter(isTodayTask).length;
+    setTodayMini(td);
     var html = pillBtn("all", "", "全", cases.length)
       + pillBtn("today", "", "今日やること", td)
       + pillBtn("status", "連絡つかず", "連絡つかず", un)
@@ -892,7 +958,7 @@
     var fs = fSource.value, ft = fStatus.value, fw = fWait.value, fo = fOwner.value;
     var list = cases.filter(function (c) {
       return (!fs || c.source === fs) && (!ft || c.status === ft) && (!fw || c.wait === fw)
-        && (!fo || ownerOf(c) === fo) && chipMatch(c);
+        && (!fo || ownerOf(c) === fo) && chipMatch(c) && searchMatch(c);
     });
     if (mode !== "次郎" && view === "self") {
       list = list.filter(function (c) { return ownerOf(c) === mode; });
@@ -959,7 +1025,9 @@
       eventsHtml += '<button class="chip ev-add" data-act="addevent" data-id="' + c.id + '">＋予定を追加</button></div>';
       card.innerHTML =
         '<div class="top"><div><div class="name">' + esc(c.name) + '</div>'
-        + '<div class="region">' + (c.pref ? esc(c.pref) + " " : "") + esc(c.region) + '</div></div>'
+        + '<div class="region">' + (c.pref ? esc(c.pref) + " " : "") + esc(c.region) + '</div>'
+        + (c.phone ? '<div class="phone">電話：<a href="tel:' + esc(c.phone.replace(/[^0-9]/g, "")) + '">' + esc(c.phone) + '</a></div>' : '')
+        + '</div>'
         + '<span class="tags"><span class="src">' + esc(c.source) + '</span>'
         + (c.type ? '<span class="typ">' + esc(c.type) + '</span>' : "") + '</span></div>'
         + staleHtml
@@ -1168,7 +1236,10 @@
       touch(c);
       save(); render();
     } else if (act === "absent") {
-      log(c, "不在だった");
+      /* 不在だったら次アクション期日を翌日に自動セットし、再コールに備える */
+      var tmr = tomorrowStr();
+      c.nextDue = tmr;
+      log(c, "不在だった（次回：明日" + fmtDue(tmr) + "）");
       /* 不在だったではステータスは変えない */
       c.wait = "再コール予定";
       touch(c);
@@ -1294,12 +1365,13 @@
     var pref = addPref.value;
     var region = currentRegionValue();
     var name = document.getElementById("addName").value.trim();
+    var phone = document.getElementById("addPhone").value.trim();
     var source = document.getElementById("addSource").value;
     var type = addType.value;
     var owner = addOwner.value;
     if (!name) { alert("氏名を入力してください"); return; }
     var c = {
-      id: uid(), pref: pref, region: region, name: name, source: source, type: type, owner: owner,
+      id: uid(), pref: pref, region: region, name: name, phone: phone, source: source, type: type, owner: owner,
       status: "新規送客", wait: "連絡予定", conf: "", lostReason: "", cancelApplied: false, cancelAppliedDate: "",
       updatedAt: nowISO(),
       nextAction: "電話する", nextDue: todayStr(), events: [], memo: "",
@@ -1311,6 +1383,7 @@
     addRegionSel.value = "";
     addRegionTextRow.style.display = CITIES[pref] ? "none" : "";
     document.getElementById("addName").value = "";
+    document.getElementById("addPhone").value = "";
     addOverlay.classList.remove("open");
   });
 
