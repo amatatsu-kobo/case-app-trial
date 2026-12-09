@@ -54,6 +54,25 @@
   /* 新規案件ボタン（モード/ビューによらず常にヘッダーに表示） */
   .addbar { margin-top: 10px; display: flex; gap: 8px; }
   .addbar .btn { flex: 1; min-height: 46px; font-size: 15px; box-shadow: 0 1px 3px rgba(0,0,0,.2); }
+  /* ヘッダー折りたたみ */
+  .hdr-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+  .hdr-top h1 { flex: 1; }
+  .hdr-top .t-short { display: none; }
+  .hdr-top-btns { display: flex; gap: 8px; align-items: center; flex: none; }
+  .hdr-toggle {
+    background: rgba(255,255,255,.14); color: #fff; border: 1px solid rgba(255,255,255,.5);
+    border-radius: 999px; padding: 6px 14px; font-size: 13px; font-weight: 700;
+    cursor: pointer; min-height: 36px; font-family: inherit; white-space: nowrap;
+  }
+  .hdr-toggle:active { background: rgba(255,255,255,.3); }
+  #btnAddMini { display: none; min-height: 36px; padding: 6px 12px; font-size: 13px; border-radius: 8px; }
+  header.collapsed { padding: 8px 12px; }
+  header.collapsed .hdr-top { align-items: center; }
+  header.collapsed .hdr-top .t-full { display: none; }
+  header.collapsed .hdr-top .t-short { display: inline; }
+  header.collapsed .hdr-top h1 { font-size: 15px; }
+  header.collapsed #hdrBody { display: none; }
+  header.collapsed #btnAddMini { display: inline-block; }
   /* 担当別サマリ帯（次郎モード／全体ビュー） */
   .owner-band { display: none; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
   body.mode-jiro .owner-band, body.view-all .owner-band { display: flex; }
@@ -208,7 +227,14 @@
 </head>
 <body>
 <header id="hdr">
-  <h1>案件 進捗管理（独自アプリ試作）</h1>
+  <div class="hdr-top">
+    <h1><span class="t-full">案件 進捗管理（独自アプリ試作）</span><span class="t-short">案件 進捗管理</span></h1>
+    <div class="hdr-top-btns">
+      <button class="btn btn-primary" id="btnAddMini">＋ 新規案件</button>
+      <button class="hdr-toggle" id="btnHdrToggle" aria-expanded="true">▲ しまう</button>
+    </div>
+  </div>
+  <div id="hdrBody">
   <div class="summary" id="summary"></div>
   <div class="modebar" id="modebar">
     <span class="mlabel">表示モード：</span>
@@ -233,6 +259,7 @@
   <div class="addbar">
     <button class="btn btn-primary" id="btnAdd">＋ 新規案件</button>
     <button class="btn btn-ghost" id="btnTemplates">定型文</button>
+  </div>
   </div>
 </header>
 
@@ -663,6 +690,28 @@
 
   function adjustToolbarTop() { toolbarEl.style.top = hdr.offsetHeight + "px"; }
   window.addEventListener("resize", adjustToolbarTop);
+
+  /* ---- ヘッダー折りたたみ（状態はlocalStorageに保存、初期状態は開いた状態） ---- */
+  var HDR_KEY = LS_KEY + "-hdr-collapsed";
+  var hdrCollapsed = false;
+  try { hdrCollapsed = localStorage.getItem(HDR_KEY) === "1"; } catch (e) { /* 保存不可環境では開いた状態 */ }
+  var btnHdrToggle = document.getElementById("btnHdrToggle");
+  function applyHdrCollapsed() {
+    hdr.classList.toggle("collapsed", hdrCollapsed);
+    btnHdrToggle.textContent = hdrCollapsed ? "▼ 開く" : "▲ しまう";
+    btnHdrToggle.setAttribute("aria-expanded", hdrCollapsed ? "false" : "true");
+    adjustToolbarTop();
+  }
+  btnHdrToggle.addEventListener("click", function () {
+    hdrCollapsed = !hdrCollapsed;
+    try { localStorage.setItem(HDR_KEY, hdrCollapsed ? "1" : "0"); } catch (e) { /* 保存不可環境では保持しない */ }
+    applyHdrCollapsed();
+  });
+  /* 折りたたみ時の小さい新規案件ボタンは、通常の新規案件ボタンと同じ動作 */
+  document.getElementById("btnAddMini").addEventListener("click", function () {
+    document.getElementById("btnAdd").click();
+  });
+  applyHdrCollapsed();
 
   function setMode(m, skipRender) {
     mode = m;
