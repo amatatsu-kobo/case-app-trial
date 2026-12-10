@@ -509,7 +509,8 @@
 <!-- 定型文 -->
 <div class="overlay" id="tmplOverlay">
   <div class="sheet">
-    <h2>定型文</h2>
+    <h2 id="tmplTitle">定型文</h2>
+    <p id="tmplNote" style="font-size:12px;color:#5a6b7a;margin-bottom:10px;"></p>
     <div id="tmplList"></div>
     <div class="btns">
       <button class="btn btn-ghost" id="tmplClose">閉じる</button>
@@ -1139,6 +1140,7 @@
         + '<div class="actions">'
         + '<button class="btn btn-called" data-act="called" data-id="' + c.id + '">連絡した</button>'
         + '<button class="btn btn-absent" data-act="absent" data-id="' + c.id + '">不在だった</button>'
+        + '<button class="btn btn-ghost" data-act="tmpl" data-id="' + c.id + '">定型文</button>'
         + '</div>'
         + '<div class="memo"><textarea data-memo="' + c.id + '" placeholder="メモ（自由入力はここだけ）">' + esc(c.memo) + '</textarea></div>'
         + '<details class="history"><summary>履歴（' + c.history.length + '件）</summary><ul>' + histHtml + '</ul></details>';
@@ -1365,6 +1367,8 @@
       openCust(id);
     } else if (act === "aiinst") {
       openAI(id);
+    } else if (act === "tmpl") {
+      openTemplates(id);
     } else if (act === "next") {
       openNext(id);
     } else if (act === "event") {
@@ -1487,22 +1491,61 @@
   });
 
   /* ---- 定型文 ---- */
+  /* 差し込み用：送り主プロフィール（試作では電話番号等はダミー。本番はログインした本人のものになる） */
+  var SENDERS = {
+    "木上": { full: "木上　達也", short: "木上", mobile: "080-1111-1111" },
+    "斉藤": { full: "斉藤　大輔", short: "斉藤", mobile: "080-2222-2222" },
+    "次郎": { full: "渡辺　次郎", short: "次郎", mobile: "080-3333-3333" }
+  };
+  var DUMMY_TEL = "050-0000-0000";
+  var DUMMY_FAX = "050-0000-0000";
+  function sigFull(snd) {
+    return "　株式会社Sunkiss\n　　" + snd.full + "\n携帯: " + snd.mobile + "\nTEL: " + DUMMY_TEL + " / 0120-000-000\nFAX: " + DUMMY_FAX + "\n〒214-0038 神奈川県川崎市多摩区生田1-6-3\nWeb: https://sunkiss.co.jp　https://sunkiss-home.jp";
+  }
+  function sigFull2(snd) {
+    return "※※※※※※※※※※※※※※※※※※※※※※※※※※※※※※\n\n株式会社 Sunkiss\n" + snd.full + "\n\nMobile " + snd.mobile + "\nTEL " + DUMMY_TEL + "\nFAX " + DUMMY_FAX + "\nAddress 〒214-0038 神奈川県川崎市多摩区生田1-6-3\n\nWeb https://sunkiss.co.jp\nE-mail sample@sunkiss.co.jp";
+  }
+  function sigShort(snd) { return "株式会社Sunkiss\n" + snd.short; }
+  function tmplName(c) { return String(c.name || "〇〇").replace(/（仮）/g, "").trim() || "〇〇"; }
+  function tmplAddr(c) { var a = (c.pref || "") + (c.region || ""); return a || "（住所）"; }
+
+  /* キャプテンが実際に使っている定型文6種（差し込み対応） */
   var TEMPLATES = [
     {
-      title: "電話挨拶後の案内メール（資料送付と図面のお願い）",
-      body: "〇〇様\n\n先ほどはお電話にてご対応いただき、ありがとうございました。\n太陽光発電・蓄電池の資料を送付いたしますので、ご確認いただけますと幸いです。\n\nあわせて、正確なお見積もりを作成するため、お住まいの図面（平面図・立面図など）をお持ちでしたら、ご送付をお願いできますでしょうか。\n図面をもとに、パネルの配置案とお見積もりを作成いたします。\n\nご不明な点がございましたら、お気軽にお問い合わせください。\nよろしくお願いいたします。"
+      title: "① 太陽光見積もり依頼（初回メール）",
+      build: function (c, snd) {
+        return tmplName(c) + " 様\n\nこのたびは、インターネットサイト「タイナビ」を通じて太陽光発電、蓄電池に関するお問い合わせをいただき、誠にありがとうございます。\n先ほどお電話しましたタイナビ加盟店、株式会社Sunkissの" + snd.short + "と申します。\nお電話で直接ご挨拶したく、ご連絡を差し上げましたがお時間の都合もおありかと思い、まずはメールにてお伝えいたします。\nお見積もりの作成にあたり、以下の資料をご提供いただけますと幸いです。\n\n立面図（屋根の形がわかるため）\n平面図（すべての階数）（縦横の寸法がわかるため）\n矩計図（屋根材の種類が分かるもの）\n\n（図面のご用意ができない場合はご連絡お願いいたします。ご都合がよろしければ、こちらからご自宅へお伺いし、図面等の資料を直接受け取らせていただくことも可能です。）\n\nまた、すでに他社様でのお見積もりをお持ちでしたら、割付図や蓄電池の大きさ、見積書（金額はなし）などを併せてお送りいただけますと、より的確なご提案につながります。\n\n写真でのご送付の場合は、撮影後に文字が判別できるかご確認いただけますと助かります。\n\nさらに、現在の電力会社、電力プランと平均の電気代（月額）をお知らせいただけますと、より具体的なシミュレーションが可能となります。\n\nお見積もりのご提出後には、図面や書類だけでは伝わりづらい内容や、お客様のライフスタイルに合わせた最適なご提案を差し上げるためにも、ぜひ一度直接お話しさせていただければと考えております。\nお客様のご要望やご不安に寄り添いながら、補助金などのご案内も含めて、丁寧にご説明いたします。\n\nご不明な点などがございましたら、どうぞお気軽にお問い合わせください。\n※返信の際はお手数ですが全員に返信にして頂ければと思います。\n\n今後とも、どうぞよろしくお願い申し上げます。\n\n" + sigFull(snd);
+      }
     },
     {
-      title: "図面送付のお願い（メール）",
-      body: "〇〇様\n\nいつもお世話になっております。\nお見積もりの作成を進めるにあたり、お住まいの図面をご送付いただけますでしょうか。\n\n・平面図（各階）\n・立面図\n・屋根の形状が分かる資料\n\nお手元にある範囲で構いません。写真やスキャンデータでも大丈夫です。\n図面が届き次第、配置案とお見積もりを作成いたします。\n\nお手数をおかけしますが、よろしくお願いいたします。"
+      title: "② 設計依頼（中村さん宛）",
+      build: function (c, snd) {
+        return "中村 様\n\nいつもお世話になっております\n割り付け図面の作成をお願い致します。\n\n住所: " + tmplAddr(c) + "\n\n1.\nPV: カナディアンソーラー、南北最大設置\nBT: 9.9kW、13.3kW\n\n引き続きよろしくお願いいたします。\n\n" + sigFull2(snd);
+      }
     },
     {
-      title: "見積提示のメール（見積書添付の案内）",
-      body: "〇〇様\n\nいつもお世話になっております。\nお待たせいたしました。太陽光発電・蓄電池のお見積もりを作成いたしましたので、添付にて送付いたします。\n\n見積書には、設置にかかる費用のほか、補助金の見込み額と、それを差し引いた後の実質負担額も記載しております。\n内容についてご不明な点がございましたら、ご説明いたしますのでお気軽にお知らせください。\n\nご検討のほど、よろしくお願いいたします。"
+      title: "③ 追いメール",
+      build: function (c, snd) {
+        return tmplName(c) + " 様\n\nお世話になっております。株式会社Sunkissの" + snd.short + "です。\n\n先日、太陽光発電システムのお見積もり資料をお送りいたしましたが、その後ご覧いただけましたでしょうか。\n\nご不明な点やご不安な点がございましたら、どうぞお気軽にお申し付けください。\n費用面やシステムの詳細など、どのようなことでもご対応いたします。\n\n他社様とも比較検討されている場合は、その条件もぜひお聞かせください。\n内容によっては、より良い条件をご提案できるよう最大限努力いたします。\n\nご検討のほど、よろしくお願い申し上げます。\n\n" + sigShort(snd);
+      }
     },
     {
-      title: "追客の電話メモ用トーク（連絡がつかない相手への再アプローチ）",
-      body: "【再アプローチ用トーク】\n・「お忙しいところ恐れ入ります」と一言添えてから本題に入る\n・「先日お送りした資料とお見積もりの件で、その後ご不明な点はございませんでしたか」と確認する\n・補助金の最新情報や電気代の話題など、検討の後押しになる情報があれば伝える\n・つながらない場合は時間帯を変えてかけ直し、その旨をメモに残す\n・検討をやめる場合は無理に引き止めず、その旨を確認して終える"
+      title: "④ 見積もり送付案内",
+      build: function (c, snd) {
+        return tmplName(c) + " 様\n\nお世話になっております。\n株式会社Sunkissの" + snd.short + "です。\n\nお見積もりのご送付\nお送りいただいた内容をもとに、太陽光発電システムのお見積もりを作成いたしましたので、添付ファイルにてご確認ください。\n\n直接ご説明の機会をいただければ\n書面だけでは伝わりにくい詳細や、お客様のライフスタイルに最適なご提案について、直接ご説明させていただければと思っております。その際、補助金に関するご案内もお伝えいたします。\nご都合のよい日程がございましたら、お知らせください。\n引き続きよろしくお願いいたします。\n\n" + sigShort(snd);
+      }
+    },
+    {
+      title: "⑤ 太陽光失注（お礼）",
+      build: function (c, snd) {
+        return tmplName(c) + " 様\n\nお世話になっております。\n株式会社Sunkissの" + snd.short + "です。\n\nこの度は、ご多忙の中、ご丁寧にご連絡をいただきまして誠にありがとうございます。\n\n慎重にご検討いただいた結果とのこと、承知いたしました。\n今回はご期待に沿う形でご提案できず、大変申し訳ございませんでした。\n今後のご計画が順調に進まれますよう、心よりお祈り申し上げます。\n\nまた何かお役に立てる機会がございましたら、いつでもお気軽にお声がけください。\n引き続き、どうぞよろしくお願い申し上げます。\n\n" + sigShort(snd);
+      }
+    },
+    {
+      title: "⑥ 図面お礼",
+      build: function (c, snd) {
+        return tmplName(c) + " 様\n\nお世話になっております。\n株式会社Sunkissの" + snd.short + "です。\n\nこの度は図面、資料をお送りいただき、誠にありがとうございます。いただきました図面を基に、お見積もりの作成を進めさせていただきます。\n\nお見積もりが完成しましたら、再度ご連絡させていただきます。その際には、直接お伺いしてご説明させていただく機会も設けさせていただければと思っております。\n引き続きよろしくお願いいたします。\n\n" + sigShort(snd);
+      }
     }
   ];
   var tmplOverlay = document.getElementById("tmplOverlay");
@@ -1530,20 +1573,26 @@
       done();
     }
   }
-  function openTemplates() {
+  function openTemplates(caseId) {
+    var snd = SENDERS[mode] || SENDERS["木上"];
+    var c = caseId ? find(caseId) : null;
+    var dc = c || { name: "〇〇", pref: "", region: "" };
+    document.getElementById("tmplTitle").textContent = c ? ("定型文（" + tmplName(dc) + " 様向け）") : "定型文";
+    document.getElementById("tmplNote").textContent = "氏名・住所は案件のデータから差し込み済みです。署名は表示モードの「" + mode + "」で入ります。電話番号などは試作用のダミーです。";
     tmplList.innerHTML = "";
     TEMPLATES.forEach(function (t) {
+      var body = t.build(dc, snd);
       var item = document.createElement("div");
       item.className = "tmpl-item";
       var h = document.createElement("h3");
       h.textContent = t.title;
       var pre = document.createElement("div");
       pre.className = "tmpl-text";
-      pre.textContent = t.body;
+      pre.textContent = body;
       var b = document.createElement("button");
       b.className = "btn btn-ghost";
       b.textContent = "コピー";
-      b.addEventListener("click", function () { copyTemplate(t.body, b); });
+      b.addEventListener("click", function () { copyTemplate(body, b); });
       item.appendChild(h);
       item.appendChild(pre);
       item.appendChild(b);
@@ -1552,7 +1601,7 @@
     tmplOverlay.classList.add("open");
   }
   function closeTemplates() { tmplOverlay.classList.remove("open"); }
-  document.getElementById("btnTemplates").addEventListener("click", openTemplates);
+  document.getElementById("btnTemplates").addEventListener("click", function () { openTemplates(null); });
   document.getElementById("tmplClose").addEventListener("click", closeTemplates);
   tmplOverlay.addEventListener("click", function (e) { if (e.target === tmplOverlay) closeTemplates(); });
 
