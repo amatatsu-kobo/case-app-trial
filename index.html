@@ -489,6 +489,23 @@
   </div>
 </div>
 
+
+<!-- AI指示文ジェネレータ -->
+<div class="overlay" id="aiOverlay">
+  <div class="sheet">
+    <h2>AIへの指示文を作る</h2>
+    <p style="font-size:13px;color:#5a6b7a;margin-bottom:10px;">目的を選ぶと、この顧客の現状（どこで止まっていて、次の動きは何か）を含んだ指示文ができます。コピーして、それぞれのエージェント（Claude・Muse等）に貼るだけで使えます。</p>
+    <div class="pick-list" id="aiPurposeList"></div>
+    <div id="aiOutWrap" style="display:none; margin-top:12px;">
+      <div class="tmpl-text" id="aiOut"></div>
+      <button class="btn btn-primary" id="aiCopy" style="width:100%; margin-top:8px;">指示文をコピー</button>
+    </div>
+    <div class="btns">
+      <button class="btn btn-ghost" id="aiClose">閉じる</button>
+    </div>
+  </div>
+</div>
+
 <!-- 定型文 -->
 <div class="overlay" id="tmplOverlay">
   <div class="sheet">
@@ -1346,6 +1363,8 @@
       save(); render();
     } else if (act === "custedit") {
       openCust(id);
+    } else if (act === "aiinst") {
+      openAI(id);
     } else if (act === "next") {
       openNext(id);
     } else if (act === "event") {
@@ -1594,7 +1613,8 @@
         + row("保証期限", c.warrantyUntil ? fmtFull(c.warrantyUntil) + " まで" : "")
         + '<div class="cr"><div class="k">次回連絡日</div><div class="v">' + ncHtml + "</div></div>"
         + "</div>"
-        + '<div class="actions"><button class="btn btn-called" data-act="custedit" data-id="' + c.id + '">台帳を編集</button></div>'
+        + '<div class="actions"><button class="btn btn-called" data-act="custedit" data-id="' + c.id + '">台帳を編集</button>'
+        + '<button class="btn btn-ghost" data-act="aiinst" data-id="' + c.id + '">AI指示文を作る</button></div>'
         + '<div class="memo"><textarea data-memo="' + c.id + '" placeholder="メモ（自由入力はここだけ）">' + esc(c.memo) + "</textarea></div>"
         + '<details class="history"><summary>履歴（' + c.history.length + '件）</summary><ul>' + histHtml + "</ul></details>";
       grid.appendChild(card);
@@ -1640,6 +1660,121 @@
   });
   document.getElementById("custCancel").addEventListener("click", closeCust);
   custOverlay.addEventListener("click", function (e) { if (e.target === custOverlay) closeCust(); });
+
+
+  /* ---- AI指示文ジェネレータ（台帳から各エージェントへの指示文を作る） ---- */
+  var aiOverlay = document.getElementById("aiOverlay");
+  var aiPurposeList = document.getElementById("aiPurposeList");
+  var aiOutWrap = document.getElementById("aiOutWrap");
+  var aiOut = document.getElementById("aiOut");
+  var aiTargetId = null;
+  var aiText = "";
+
+  function worksText(c) {
+    return sortedEvents(c).filter(function (x) {
+      return ["納品", "足場設置", "工事", "足場撤去"].indexOf(x.ev.kind) >= 0;
+    }).map(function (x) { return x.ev.kind + " " + fmtVisit(x.ev.at); }).join(" ／ ");
+  }
+  function aiBase(c) {
+    var cleanName = String(c.name || "").replace(/（仮）/g, "").trim();
+    var lines = [];
+    lines.push("■顧客：" + cleanName + " 様（" + (c.pref || "") + (c.region || "") + "）");
+    lines.push("■担当：" + ownerOf(c));
+    lines.push("■設置内容：" + (c.systemInfo || "未設定"));
+    lines.push("■契約日：" + (c.contractDate ? fmtFull(c.contractDate) : "未設定"));
+    lines.push("■工事日程：" + (worksText(c) || "未設定"));
+    lines.push("■補助金の状態：" + (c.subsidyStatus || "未設定"));
+    lines.push("■保証期限：" + (c.warrantyUntil ? fmtFull(c.warrantyUntil) + " まで" : "未設定"));
+    lines.push("■次回連絡日：" + (c.nextContact ? fmtFull(c.nextContact) : "未設定"));
+    if (c.memo) lines.push("■メモ：" + c.memo);
+    var hist = (c.history || []).slice(0, 5).map(function (h) { return "・" + h.dt + " " + h.text; });
+    if (hist.length) lines.push("■これまでの経緯（新しい順）：\n" + hist.join("\n"));
+    return lines.join("\n");
+  }
+  var AI_PURPOSES = [
+    {
+      label: "補助金：次にやること調査",
+      build: function (c) {
+        return "【依頼】契約済み顧客の補助金手続きの支援\n\n" + aiBase(c)
+          + "\n\n【調べてほしいこと】"
+          + "\n現在の補助金の状態は「" + (c.subsidyStatus || "未設定") + "」です。この顧客の地域と設置内容で対象になる補助金（国・都道府県・市区町村）について、"
+          + "\n1. 申請がいまどの段階まで進んでいる前提で考えるべきか"
+          + "\n2. 次に必要な手続きと、その担当（顧客／販売店）"
+          + "\n3. 必要書類の一覧"
+          + "\n4. 申請・報告の期限"
+          + "\nを調べて、「次にやることリスト」としてまとめてください。"
+          + "\n\n【進め方の注意】"
+          + "\n・金額・期限・条件は自治体や国の公式ページで裏取りし、確認できないものは「未確認」と明記する"
+          + "\n・顧客情報はこの案件の支援以外に使わない";
+      }
+    },
+    {
+      label: "補助金：書類チェックリスト",
+      build: function (c) {
+        return "【依頼】契約済み顧客の補助金申請書類のチェックリスト作成\n\n" + aiBase(c)
+          + "\n\n【作ってほしいもの】"
+          + "\nこの顧客の地域と設置内容で対象になる補助金について、申請と実績報告に必要な書類をすべて洗い出し、"
+          + "\n・書類名　・入手先／発行元　・注意点（有効期限・原本か写しか等）"
+          + "\nの形でチェックリストを作ってください。揃っているか人間が確認しやすい順番に並べてください。"
+          + "\n\n【進め方の注意】"
+          + "\n・書類の要否は自治体や国の公式ページで裏取りし、確認できないものは「未確認」と明記する"
+          + "\n・顧客情報はこの案件の支援以外に使わない";
+      }
+    },
+    {
+      label: "お客様への連絡文の下書き",
+      build: function (c) {
+        var cleanName = String(c.name || "").replace(/（仮）/g, "").trim();
+        return "【依頼】契約済み顧客への連絡文の下書き作成\n\n" + aiBase(c)
+          + "\n\n【作ってほしいもの】"
+          + "\n" + cleanName + " 様への連絡文（メール想定）の下書きを作ってください。内容は次の2点です。"
+          + "\n1. 補助金の進捗のご報告（現在の状態：" + (c.subsidyStatus || "未設定") + "）"
+          + "\n2. 発電モニター点検のご案内（異常がないかの確認と、点検を受けられる旨）"
+          + "\n文面は丁寧に、押し付けがましくならないように。長さは読みやすい範囲で、最後に返信や電話で気軽に相談できる一文を入れてください。"
+          + "\n金額や日付など、上の情報にない数字は作らないでください（必要な箇所は［　］で空欄にしてください）。";
+      }
+    },
+    {
+      label: "現状整理と次の動きの提案",
+      build: function (c) {
+        return "【依頼】契約済み顧客の現状整理\n\n" + aiBase(c)
+          + "\n\n【やってほしいこと】"
+          + "\n上の情報から、この顧客について"
+          + "\n1. いまどこで止まっているか（止まっている点）"
+          + "\n2. 次に取るべき動き（最大3つ、優先順つき）"
+          + "\n3. それぞれの動きについて、人間がやること／AIで下準備できることの切り分け"
+          + "\nを整理してください。情報が足りなくて判断できない点は、推測で埋めず「要確認」として挙げてください。";
+      }
+    }
+  ];
+  function openAI(id) {
+    var c = find(id); if (!c) return;
+    aiTargetId = id;
+    aiText = "";
+    aiOutWrap.style.display = "none";
+    aiOut.textContent = "";
+    aiPurposeList.innerHTML = "";
+    AI_PURPOSES.forEach(function (purp) {
+      var b = document.createElement("button");
+      b.textContent = purp.label;
+      b.addEventListener("click", function () {
+        var cc = find(aiTargetId); if (!cc) return;
+        aiPurposeList.querySelectorAll("button").forEach(function (x) { x.classList.remove("current"); });
+        b.classList.add("current");
+        aiText = purp.build(cc);
+        aiOut.textContent = aiText;
+        aiOutWrap.style.display = "";
+      });
+      aiPurposeList.appendChild(b);
+    });
+    aiOverlay.classList.add("open");
+  }
+  function closeAI() { aiOverlay.classList.remove("open"); aiTargetId = null; }
+  document.getElementById("aiClose").addEventListener("click", closeAI);
+  aiOverlay.addEventListener("click", function (e) { if (e.target === aiOverlay) closeAI(); });
+  document.getElementById("aiCopy").addEventListener("click", function () {
+    if (aiText) copyTemplate(aiText, this);
+  });
 
   /* ---- リセット ---- */
   document.getElementById("btnReset").addEventListener("click", function () {
