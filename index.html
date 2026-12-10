@@ -200,6 +200,26 @@
   .empty { text-align: center; color: #5a6b7a; padding: 40px 0; }
   footer { max-width: 980px; margin: 0 auto; padding: 6px 14px 28px; color: #8a97a3; font-size: 12px; }
   footer button { background: none; border: none; color: #8a97a3; text-decoration: underline; cursor: pointer; font-size: 12px; padding: 4px; }
+
+  /* 画面切替タブ（案件一覧／顧客台帳） */
+  .tabbar { display: flex; gap: 8px; margin-bottom: 12px; }
+  .tabbar button {
+    flex: 1; border: 1px solid #b9c6d1; background: #fff; color: #2f4b63;
+    border-radius: 10px; padding: 11px 16px; font-size: 15px; font-weight: 700;
+    cursor: pointer; min-height: 46px; font-family: inherit;
+  }
+  .tabbar button.active { background: #2f4b63; color: #fff; border-color: #2f4b63; }
+  /* 顧客台帳ビューでは案件用のヘッダー要素・絞り込みを隠す */
+  body.view-customers .summary, body.view-customers .modebar, body.view-customers .mode-note,
+  body.view-customers .stalebar, body.view-customers .viewbar, body.view-customers .toolbar,
+  body.view-customers .owner-band { display: none !important; }
+  /* 顧客台帳カード */
+  .chip-cust { background: #e2efe7; color: #256548; border-color: #a9d3ba; }
+  .cust-rows { margin-top: 10px; border-top: 1px dashed #d7dee5; }
+  .cust-rows .cr { display: flex; gap: 10px; padding: 6px 2px; border-bottom: 1px dashed #eef1f4; font-size: 14px; }
+  .cust-rows .cr .k { flex: 0 0 86px; color: #5a6b7a; font-size: 13px; }
+  .cust-rows .cr .v { flex: 1; color: #22303c; }
+  .cust-due { color: #b3372c; font-weight: 700; }
   /* モーダル（選択ピッカー／フォーム） */
   .overlay {
     position: fixed; inset: 0; background: rgba(20,35,50,.5); display: none;
@@ -315,6 +335,7 @@
 </div>
 
 <main>
+  <div class="tabbar" id="tabbar"><button id="tabCases" class="active">案件一覧</button><button id="tabCustomers">顧客台帳</button></div>
   <div class="owner-band" id="ownerBand"></div>
   <div class="grid" id="grid"></div>
   <div class="empty" id="empty" style="display:none;">条件に合う案件がありません</div>
@@ -436,6 +457,38 @@
   </div>
 </div>
 
+
+<!-- 顧客台帳 編集 -->
+<div class="overlay" id="custOverlay">
+  <div class="sheet">
+    <h2>顧客台帳を編集</h2>
+    <div class="row">
+      <label for="custContractDate">契約日</label>
+      <input type="date" id="custContractDate">
+    </div>
+    <div class="row">
+      <label for="custSystem">設置内容（容量・蓄電池・メーカーなど）</label>
+      <input type="text" id="custSystem" placeholder="例：太陽光6.48kW＋蓄電池13.0kWh（長州産業）">
+    </div>
+    <div class="row">
+      <label for="custSubsidy">補助金の状態</label>
+      <select id="custSubsidy"></select>
+    </div>
+    <div class="row">
+      <label for="custWarranty">保証期限</label>
+      <input type="date" id="custWarranty">
+    </div>
+    <div class="row">
+      <label for="custNextContact">次回連絡日（点検案内・近況確認など）</label>
+      <input type="date" id="custNextContact">
+    </div>
+    <div class="btns">
+      <button class="btn btn-ghost" id="custCancel">キャンセル</button>
+      <button class="btn btn-primary" id="custSave">保存</button>
+    </div>
+  </div>
+</div>
+
 <!-- 定型文 -->
 <div class="overlay" id="tmplOverlay">
   <div class="sheet">
@@ -470,6 +523,7 @@
   var LS_KEY = "saito-battery-trial-v5";
   var OLD_LS_KEY = "saito-battery-trial-v4";
   var EVENT_KINDS = ["訪問","現調","納品","足場設置","工事","足場撤去","その他"];
+  var SUBSIDY_STATUSES = ["未申請","申請中","交付決定","交付済み","対象外"];
 
   /* 担当の自動振り分け：蓄電池単体は斉藤／東京・千葉・埼玉は木上／それ以外はサンキス本体 */
   function suggestOwner(type, pref) {
@@ -514,6 +568,13 @@
     if (!best) return "";
     return best.getFullYear() + "-" + pad(best.getMonth() + 1) + "-" + pad(best.getDate())
       + "T" + pad(best.getHours()) + ":" + pad(best.getMinutes());
+  }
+  /* "2026-12-17" → "2026/12/17"（台帳の日付表示用） */
+  function fmtFull(iso) {
+    if (!iso) return "";
+    var p = String(iso).split("-");
+    if (p.length !== 3) return "";
+    return p[0] + "/" + Number(p[1]) + "/" + Number(p[2]);
   }
   function fmtDue(iso) {
     if (!iso) return "";
@@ -601,6 +662,12 @@
     if (typeof c.cancelAppliedDate !== "string") c.cancelAppliedDate = "";
     /* 電話番号フィールドの初期値補完（未設定なら空文字） */
     if (typeof c.phone !== "string") c.phone = "";
+    /* 顧客台帳フィールドの初期値補完（成約後に使う） */
+    if (typeof c.contractDate !== "string") c.contractDate = "";
+    if (typeof c.systemInfo !== "string") c.systemInfo = "";
+    if (typeof c.subsidyStatus !== "string") c.subsidyStatus = "";
+    if (typeof c.warrantyUntil !== "string") c.warrantyUntil = "";
+    if (typeof c.nextContact !== "string") c.nextContact = "";
     if (!Array.isArray(c.events)) c.events = [];
     if (c.visitAt) {
       var exists = c.events.some(function (ev) { return ev && ev.kind === "訪問" && ev.at === c.visitAt; });
@@ -639,7 +706,7 @@
         history: [h("12/5 11:20", "案件が入りました（サンキス問い合わせ）"), h("12/5 14:02", "連絡した"), h("12/5 14:10", "概要を説明し、資料送付を約束")] },
       { id: "s8", pref: "埼玉県", region: "さいたま市浦和区", name: "中村 葵（仮）", source: "エコエネ", type: "太陽光＋蓄電池", owner: "木上", status: "対応中", wait: "見積作成中", conf: "B", nextAction: "見積を送る", nextDue: "2026-12-11", memo: "",
         history: [h("12/5 09:02", "案件が入りました（エコエネ）"), h("12/7 11:49", "連絡した"), h("12/7 12:05", "現地調査の日程を調整中")] },
-      { id: "s9", pref: "千葉県", region: "千葉市若葉区", name: "小林 大輔（仮）", source: "エコエネ", type: "太陽光＋蓄電池", owner: "木上", status: "契約", wait: "完了", conf: "A", nextAction: "", nextDue: "", memo: "契約済み・工事日程確定",
+      { id: "s9", pref: "千葉県", region: "千葉市若葉区", name: "小林 大輔（仮）", source: "エコエネ", type: "太陽光＋蓄電池", owner: "木上", status: "契約", wait: "完了", conf: "A", nextAction: "", nextDue: "", memo: "契約済み・工事日程確定", contractDate: "2026-12-06", systemInfo: "太陽光6.48kW＋蓄電池13.0kWh（長州産業）", subsidyStatus: "申請中", warrantyUntil: "2041-12-05", nextContact: "2026-12-17",
         events: [{ kind: "納品", at: "2026-12-18T09:00" }, { kind: "足場設置", at: "2026-12-19T09:00" }, { kind: "工事", at: "2026-12-21T09:00" }, { kind: "足場撤去", at: "2026-12-23T09:00" }],
         history: [h("11/28 10:30", "案件が入りました（エコエネ）"), h("12/1 14:20", "連絡した"), h("12/6 16:40", "契約"), h("12/7 10:05", "予定を追加：納品 12/18(金) 09:00"), h("12/7 10:05", "予定を追加：足場設置 12/19(土) 09:00"), h("12/7 10:05", "予定を追加：工事 12/21(月) 09:00"), h("12/7 10:05", "予定を追加：足場撤去 12/23(水) 09:00")] },
       { id: "s10", pref: "千葉県", region: "船橋市", name: "加藤 真理（仮）", source: "タイナビ", type: "太陽光＋蓄電池", owner: "木上", status: "失注", wait: "完了", conf: "", nextAction: "", nextDue: "", memo: "", lostReason: "他社で決定",
@@ -647,7 +714,11 @@
       { id: "s11", pref: "東京都", region: "多摩市", name: "山田 太郎（仮）", source: "訪問", type: "太陽光＋蓄電池", owner: "木上", status: "不出", wait: "連絡予定", conf: "", nextAction: "電話する", nextDue: "2026-12-09", memo: "",
         history: [h("12/8 15:30", "案件が入りました（訪問）")] },
       { id: "s12", pref: "神奈川県", region: "横浜市旭区", name: "井上 さくら（仮）", source: "タイナビ蓄電池", type: "蓄電池単体", owner: "斉藤", status: "失注", wait: "完了", conf: "D", nextAction: "", nextDue: "", memo: "設置条件が合わず", lostReason: "施工不可",
-        history: [h("12/1 11:11", "案件が入りました（タイナビ蓄電池）"), h("12/4 10:36", "連絡した"), h("12/4 10:40", "失注理由：施工不可")] }
+        history: [h("12/1 11:11", "案件が入りました（タイナビ蓄電池）"), h("12/4 10:36", "連絡した"), h("12/4 10:40", "失注理由：施工不可")] },
+      { id: "s13", pref: "神奈川県", region: "藤沢市", name: "佐々木 恵（仮）", source: "タイナビ蓄電池", type: "蓄電池単体", owner: "斉藤", status: "契約", wait: "完了", conf: "A", nextAction: "", nextDue: "", memo: "工事完了・引き渡し済み",
+        contractDate: "2026-11-20", systemInfo: "蓄電池9.8kWh（ニチコン）", subsidyStatus: "交付済み", warrantyUntil: "2041-11-19", nextContact: "2027-05-20",
+        events: [{ kind: "工事", at: "2026-12-02T09:00" }],
+        history: [h("11/15 10:10", "案件が入りました（タイナビ蓄電池）"), h("11/20 15:30", "契約"), h("12/2 12:00", "工事完了・引き渡し")] }
     ];
     /* 架空データには動作確認用のダミー電話番号（090-0000-00XX）を付ける */
     list.forEach(function (c, i) { if (!c.phone) c.phone = "090-0000-" + ("000" + (i + 1)).slice(-4); });
@@ -953,6 +1024,7 @@
   }
 
   function render() {
+    if (mainView === "customers") { renderCustomers(); return; }
     renderSummary();
     renderOwnerBand();
     var fs = fSource.value, ft = fStatus.value, fw = fWait.value, fo = fOwner.value;
@@ -1013,6 +1085,11 @@
         cancelHtml += '<button class="chip chip-cancel-off" data-act="cancelapply" data-id="' + c.id + '">キャンセル申請</button>';
       }
       cancelHtml += '</div>';
+      var custHtml = "";
+      if (c.status === "成約") {
+        custHtml = '<div class="chips" style="margin-top:6px;">'
+          + '<button class="chip chip-cust" data-act="custedit" data-id="' + c.id + '"><small>成約後</small>顧客台帳</button></div>';
+      }
       var eventsHtml = '<div class="chips" style="margin-top:6px;">';
       sortedEvents(c).forEach(function (x) {
         var past = isEventPast(c, x.ev);
@@ -1039,6 +1116,7 @@
         + '</div>'
         + lostHtml
         + cancelHtml
+        + custHtml
         + eventsHtml
         + '<div class="next">' + nextHtml + '</div>'
         + '<div class="actions">'
@@ -1266,6 +1344,8 @@
       }
       touch(c);
       save(); render();
+    } else if (act === "custedit") {
+      openCust(id);
     } else if (act === "next") {
       openNext(id);
     } else if (act === "event") {
@@ -1456,6 +1536,110 @@
   document.getElementById("btnTemplates").addEventListener("click", openTemplates);
   document.getElementById("tmplClose").addEventListener("click", closeTemplates);
   tmplOverlay.addEventListener("click", function (e) { if (e.target === tmplOverlay) closeTemplates(); });
+
+
+  /* ---- 顧客台帳ビュー ---- */
+  var mainView = "cases"; // "cases" | "customers"
+  var tabCases = document.getElementById("tabCases");
+  var tabCustomers = document.getElementById("tabCustomers");
+  function setMainView(v) {
+    mainView = v;
+    tabCases.classList.toggle("active", v === "cases");
+    tabCustomers.classList.toggle("active", v === "customers");
+    document.body.classList.toggle("view-customers", v === "customers");
+    render();
+  }
+  tabCases.addEventListener("click", function () { setMainView("cases"); });
+  tabCustomers.addEventListener("click", function () { setMainView("customers"); });
+
+  function renderCustomers() {
+    setTodayMini(cases.filter(isTodayTask).length);
+    var list = cases.filter(function (c) { return c.status === "成約"; });
+    if (mode !== "次郎" && view === "self") {
+      list = list.filter(function (c) { return ownerOf(c) === mode; });
+    }
+    list = list.filter(searchMatch);
+    grid.innerHTML = "";
+    emptyEl.textContent = list.length ? "" : "成約した顧客がまだ台帳にありません";
+    emptyEl.style.display = list.length ? "none" : "block";
+    list.forEach(function (c) {
+      var card = document.createElement("div");
+      card.className = "card";
+      var works = sortedEvents(c).filter(function (x) {
+        return ["納品","足場設置","工事","足場撤去"].indexOf(x.ev.kind) >= 0;
+      }).map(function (x) { return esc(x.ev.kind) + " " + esc(fmtVisit(x.ev.at)); }).join(" ／ ");
+      var ncHtml = "未設定";
+      if (c.nextContact) {
+        var due = c.nextContact <= todayStr();
+        ncHtml = '<span class="' + (due ? "cust-due" : "") + '">' + fmtFull(c.nextContact) + (due ? "（連絡時期です）" : "") + "</span>";
+      }
+      function row(k, v) { return '<div class="cr"><div class="k">' + k + '</div><div class="v">' + (v || "未設定") + "</div></div>"; }
+      var histHtml = c.history.map(function (h) {
+        return '<li><span class="dt">' + esc(h.dt) + "</span>" + esc(h.text) + "</li>";
+      }).join("");
+      card.innerHTML =
+        '<div class="top"><div><div class="name">' + esc(c.name) + '</div>'
+        + '<div class="region">' + (c.pref ? esc(c.pref) + " " : "") + esc(c.region) + '</div>'
+        + (c.phone ? '<div class="phone">電話：<a href="tel:' + esc(c.phone.replace(/[^0-9]/g, "")) + '">' + esc(c.phone) + "</a></div>" : "")
+        + '</div>'
+        + '<span class="tags"><span class="src">' + esc(c.source) + '</span>'
+        + (c.type ? '<span class="typ">' + esc(c.type) + "</span>" : "") + "</span></div>"
+        + '<div class="chips"><span class="chip chip-owner" data-owner="' + esc(ownerOf(c)) + '"><small>担当</small>' + esc(ownerOf(c)) + "</span>"
+        + '<span class="chip chip-done"><small>状態</small>成約</span></div>'
+        + '<div class="cust-rows">'
+        + row("契約日", c.contractDate ? fmtFull(c.contractDate) : "")
+        + row("設置内容", c.systemInfo ? esc(c.systemInfo) : "")
+        + row("工事日程", works)
+        + row("補助金", c.subsidyStatus ? esc(c.subsidyStatus) : "")
+        + row("保証期限", c.warrantyUntil ? fmtFull(c.warrantyUntil) + " まで" : "")
+        + '<div class="cr"><div class="k">次回連絡日</div><div class="v">' + ncHtml + "</div></div>"
+        + "</div>"
+        + '<div class="actions"><button class="btn btn-called" data-act="custedit" data-id="' + c.id + '">台帳を編集</button></div>'
+        + '<div class="memo"><textarea data-memo="' + c.id + '" placeholder="メモ（自由入力はここだけ）">' + esc(c.memo) + "</textarea></div>"
+        + '<details class="history"><summary>履歴（' + c.history.length + '件）</summary><ul>' + histHtml + "</ul></details>";
+      grid.appendChild(card);
+    });
+    grid.querySelectorAll("textarea[data-memo]").forEach(function (ta) {
+      ta.addEventListener("change", function () {
+        var c = find(ta.getAttribute("data-memo"));
+        if (c) { c.memo = ta.value; save(); }
+      });
+    });
+    adjustToolbarTop();
+  }
+
+  /* ---- 顧客台帳 編集シート ---- */
+  var custOverlay = document.getElementById("custOverlay");
+  var custTargetId = null;
+  var custSubsidySel = document.getElementById("custSubsidy");
+  ["（未設定）"].concat(SUBSIDY_STATUSES).forEach(function (v) {
+    var o = document.createElement("option"); o.textContent = v; custSubsidySel.appendChild(o);
+  });
+  function openCust(id) {
+    var c = find(id); if (!c) return;
+    custTargetId = id;
+    document.getElementById("custContractDate").value = c.contractDate || "";
+    document.getElementById("custSystem").value = c.systemInfo || "";
+    custSubsidySel.value = c.subsidyStatus || "（未設定）";
+    document.getElementById("custWarranty").value = c.warrantyUntil || "";
+    document.getElementById("custNextContact").value = c.nextContact || "";
+    custOverlay.classList.add("open");
+  }
+  function closeCust() { custOverlay.classList.remove("open"); custTargetId = null; }
+  document.getElementById("custSave").addEventListener("click", function () {
+    var c = find(custTargetId); if (!c) { closeCust(); return; }
+    c.contractDate = document.getElementById("custContractDate").value || "";
+    c.systemInfo = document.getElementById("custSystem").value.trim();
+    var sv = custSubsidySel.value;
+    c.subsidyStatus = sv === "（未設定）" ? "" : sv;
+    c.warrantyUntil = document.getElementById("custWarranty").value || "";
+    c.nextContact = document.getElementById("custNextContact").value || "";
+    log(c, "顧客台帳を更新");
+    touch(c);
+    save(); render(); closeCust();
+  });
+  document.getElementById("custCancel").addEventListener("click", closeCust);
+  custOverlay.addEventListener("click", function (e) { if (e.target === custOverlay) closeCust(); });
 
   /* ---- リセット ---- */
   document.getElementById("btnReset").addEventListener("click", function () {
